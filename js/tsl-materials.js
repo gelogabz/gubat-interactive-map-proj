@@ -2611,7 +2611,10 @@ function createWaterMaterial() {
 
   const waveTex = getWaterWaveTexture();
   const harbourY = ISLAND_BOUNDS ? ISLAND_BOUNDS.waterLevel : -2.2;
-  const pond = smoothstep(harbourY + 1.0, harbourY + 2.0, positionWorld.y);
+  // The fishponds and the river are drawn ~0.9 m above the bay (city-grid's WATER_Y), which the old threshold
+  // (harbourY + 1..2) never reached — so the ponds were taking the open-sea treatment: sea waves, sea colour, sea
+  // roughness. Keyed to the water they are actually at, they get the sheltered ripples and the inland water tint.
+  const pond = smoothstep(harbourY + 0.4, harbourY + 1.0, positionWorld.y);
 
   // [tile size (m), rotation (rad), RMS slope]: incommensurate scales & angles so no pattern repeats
   const LAYERS = [
@@ -2917,7 +2920,6 @@ function createSandMaterial(wetY = -0.8, dryY = 0.06) {
     return bumpNormal(noise2D(positionWorld.xz.mul(3.4)).sub(0.5).mul(0.01).mul(detail));
   })();
 
-  mat.side = THREE.DoubleSide; // the shore band's quads are built from a ring with unknown winding
   mat.setupSpecular = function () {
     specularColor.assign(vec3(0.02));
     specularColorBlended.assign(vec3(0.02));
@@ -2931,6 +2933,24 @@ function createSandMaterial(wetY = -0.8, dryY = 0.06) {
  * Gubat's ground: the unbuilt land between the roads — rough grass, scrub and bare earth, mottled at three scales so
  * the fields, groves and yards around the town don't read as one flat colour.
  */
+/**
+ * The far terrain: the ridges inland and Mount Bulusan on the horizon, 17 km out. Deliberately **fog-free** — the
+ * scene's exponential fog erases anything past ~4 km, which would take the mountain with it — and instead fading into
+ * the sky's own horizon colour with distance, which is what the haze really does to a volcano that far away. Higher
+ * ground reads paler, so the cone keeps its shape when the colour is almost gone.
+ */
+function createFarTerrainMaterial() {
+  const mat = new THREE.MeshStandardNodeMaterial({ metalness: 0.0, roughness: 1.0 });
+  const haze = smoothstep(2500, 34000, length(positionWorld.sub(cameraPosition))).mul(0.66);
+  const foothills = color(0x47543c);
+  const heights = color(0x6f7a6a);
+  // Distance washes it towards the sky, but only part of the way and never to full sky brightness: Gelo's own photo of
+  // the beach at dusk has Bulusan as a *dark* silhouette against a bright horizon, not a pale ghost of one.
+  mat.colorNode = mix(mix(foothills, heights, smoothstep(80, 1000, positionWorld.y)), cityUniforms.uSkyHorizonColor.mul(0.42), haze);
+  mat.fog = false;
+  return mat;
+}
+
 function createGroundMaterial() {
   const mat = new THREE.MeshStandardNodeMaterial({
     metalness: 0.0,
@@ -2941,6 +2961,8 @@ function createGroundMaterial() {
   const cScrub = color(0x5b6438);
   const cEarth = color(0x6d5a3d);
   const cDry = color(0x8a7c53);
+  const cCanopy = color(0x2c4520); // the floor under a closed canopy
+  const cCanopyLit = color(0x4a6b2c); // and the crowns catching the sun
 
   mat.colorNode = Fn(() => {
     const wp = positionWorld.xz;
@@ -2949,7 +2971,16 @@ function createGroundMaterial() {
     const fine = noise2D(wp.mul(0.62));
     const base = mix(cGrass, cScrub, macro);
     const patch = mix(base, cEarth, smoothstep(0.42, 0.86, mid));
-    return mix(patch, cDry, smoothstep(0.55, 0.95, fine).mul(0.32));
+    const ground = mix(patch, cDry, smoothstep(0.55, 0.95, fine).mul(0.32));
+    // The canopy, in the same two sines js/forest.js uses: a slow field for where the woods are, and a 3 m mottle that
+    // reads as crowns from the air. Gubat's satellite view is mostly this.
+    const a = sin(wp.x.mul(0.0031).add(1.3)).mul(sin(wp.y.mul(0.0026).sub(0.4)));
+    const b = sin(wp.x.mul(0.0089).sub(0.7)).mul(sin(wp.y.mul(0.0074).add(2.1)));
+    // the hills inland are wooded through and through, so height adds to the cover
+    const cover = clamp(float(0.44).add(a.add(b.mul(0.5)).mul(0.5)).add(smoothstep(4.0, 40.0, positionWorld.y).mul(0.22)), 0.0, 1.0);
+    const crowns = noise2D(wp.mul(0.33)).mul(0.65).add(noise2D(wp.mul(1.1)).mul(0.35));
+    const woods = mix(cCanopy, cCanopyLit, smoothstep(0.25, 0.75, crowns));
+    return mix(ground, woods, smoothstep(0.3, 0.72, cover));
   })();
 
   mat.normalNode = Fn(() => {
@@ -3225,6 +3256,7 @@ export {
   createWaterMaterial,
   createCivicWallMaterial,
   createGroundMaterial,
+  createFarTerrainMaterial,
   createSandMaterial,
   createParkLawnMaterial,
   createContactShadowMaterial,

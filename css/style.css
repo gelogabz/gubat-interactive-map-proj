@@ -1488,6 +1488,10 @@ body.touch-enabled .seg-label { display: none; }
 body.touch-enabled .hud-top-right { top: max(var(--edge), env(safe-area-inset-top)); right: max(var(--edge), env(safe-area-inset-right)); }
 body.touch-enabled .toolbar { gap: 0; padding: 3px; }
 body.touch-enabled .toolbar-divider { margin: 0 3px; }
+/* Five times of day plus the map tools is one control too many for a phone: the atlas teleports on a tap, so its own
+   button is the one that goes (see the map's own hint text: "Tap to teleport") */
+body.touch-enabled #btn-teleport { display: none; }
+body.touch-enabled #btn-teleport + .toolbar-divider { display: none; }
 body.touch-enabled .time-btn,
 body.touch-enabled .time-btn.active { height: 44px; min-width: 44px; padding: 0 8px; gap: 0; }
 body.touch-enabled .tool-btn { min-width: 44px; min-height: 44px; }

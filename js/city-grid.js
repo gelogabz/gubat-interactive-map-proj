@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ISLAND_BOUNDS, MANHATTAN_COASTLINE, BLOCKS, ROADS } from './city-config.js';
+import { ISLAND_BOUNDS, MANHATTAN_COASTLINE, BLOCKS, ROADS, roadClearance } from './city-config.js';
 import {
   createRoadSurfaceMaterial,
   createSidewalkMaterial,
@@ -15,6 +15,8 @@ import { createRoadPaintChunkBuilder } from './road-paint.js';
 import { pointInPolygon, polygonArea, polygonBounds } from './polygon.js';
 import { batchStaticGroupMeshes, geometryFromArrays } from './batching.js';
 import { GEO } from './gubat-geodata.js';
+import { terrainHeightAt } from './terrain-geodata.js';
+import { nearestBuildingDistance } from './terrain.js';
 
 // Gubat's ground: Gubat Bay, the land's seawall & roadway deck, and the raised sidewalk islands (curbs) the roads run
 // between. Boroughs, islands, piers, Central Park & the numbered-street furniture are all absent here.
@@ -22,6 +24,7 @@ import { GEO } from './gubat-geodata.js';
 // Live construction data consumed by the building and street-detail builders after buildCityGrid().
 let centralParkClearings;
 let parkTreeSites;
+let beachInnerEdge; // the beach's inland edge ([{x, z}]): trees stop here
 let parkLampSites;
 let pavedPlazaRects;
 let sidewalkBlocks;
@@ -70,6 +73,41 @@ function createFlatPolygonMesh(pts, y, material, receiveShadow = true) {
 }
 
 /** A simple polygon ([{x, z}], either winding) offset inward by d with mitred corners (miters clamped to 3d) */
+/** The water bodies of one kind, as rings with a bounding box and a distance — the beach needs both */
+function waterRings(kind) {
+  return GEO.water.filter(([k]) => k === kind).map(([, flat]) => {
+    const pts = [];
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < flat.length; i += 2) {
+      pts.push({ x: flat[i], z: flat[i + 1] });
+      minX = Math.min(minX, flat[i]); maxX = Math.max(maxX, flat[i]);
+      minZ = Math.min(minZ, flat[i + 1]); maxZ = Math.max(maxZ, flat[i + 1]);
+    }
+    return {
+      pts,
+      inBox: (x, z) => x > minX - 4 && x < maxX + 4 && z > minZ - 4 && z < maxZ + 4,
+      distanceTo(x, z) {
+        if (x < minX - 400 || x > maxX + 400 || z < minZ - 400 || z > maxZ + 400) return Infinity;
+        let best = Infinity;
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const a = pts[j], b = pts[i];
+          const dx = b.x - a.x, dz = b.z - a.z;
+          const l2 = dx * dx + dz * dz || 1e-9;
+          const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2));
+          const d = Math.hypot(a.x + t * dx - x, a.z + t * dz - z);
+          if (d < best) best = d;
+        }
+        return best;
+      }
+    };
+  });
+}
+
+const smoothstep = (a, b, v) => {
+  const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
 function offsetPolygonInward(pts, d) {
   const n = pts.length;
   if (n < 3) return null;
@@ -163,14 +201,32 @@ function buildCityGrid(scene) {
   waterMesh.position.set(0, ISLAND_BOUNDS.waterLevel, -50);
   group.add(waterMesh);
 
-  // 2. THE BEACH: Gubat Bay is a beachfront, not a walled harbour. A wide band of sand runs along the coast — inland
-  //    over the ground, and out under the water so the land's edge is the sand's own slope rather than a quay wall
+  // 2. THE BEACH: Gubat Bay is a beachfront, not a walled harbour. How wide the sand runs is not a constant: it is as
+  //    wide as the land stays low. Marching inland from each coast point until the ground rises above the sand flat (or
+  //    a fishpond starts) gives a narrow beach under the town and a broad one across the estuary — and, where the river
+  //    comes out, the sand reaches out past the mouth as the bar Gelo photographed, water on both sides of it.
   const sandMat = createSandMaterial(ISLAND_BOUNDS.waterLevel - 0.3, 0.09);
   {
     const ring = MANHATTAN_COASTLINE;
     const coast = ring.map((p) => [p.x, p.z]);
-    const inner = [];
-    const outer = [];
+    const BEACH_MIN = 7, BEACH_MAX = 95, BEACH_TOP = 3.0; // metres inland, and the ground height that ends the sand
+    const BAR_MAX = 46, BAR_NEAR = 70, BAR_FAR = 260; // the bar's seaward reach, and where it fades out from the river
+    const ponds = waterRings('Fishpond');
+    const river = waterRings('Water');
+
+    const inland = (x, z) => {
+      for (const r of ponds) if (r.inBox(x, z) && pointInPolygon(r.pts, x, z)) return true;
+      return false;
+    };
+    const toRiver = (x, z) => {
+      let best = Infinity;
+      for (const r of river) best = Math.min(best, r.distanceTo(x, z));
+      return best;
+    };
+
+    const normals = [];
+    const widths = [];
+    const bars = [];
     for (let i = 0; i < ring.length; i++) {
       const p = ring[i];
       const a = ring[(i + ring.length - 1) % ring.length];
@@ -184,23 +240,67 @@ function buildCityGrid(scene) {
       const nl = Math.hypot(nx, nz) || 1e-9;
       nx /= nl; nz /= nl;
       if (!pointInPolygon(ring, p.x + nx * 3, p.z + nz * 3)) { nx = -nx; nz = -nz; }
-      inner.push([p.x + nx * 35, p.z + nz * 35]);
-      outer.push([p.x - nx * 8, p.z - nz * 8]);
+      normals.push([nx, nz]);
+      // inland: how far the ground stays at beach height
+      let w = BEACH_MIN;
+      for (let d = 4; d <= BEACH_MAX; d += 4) {
+        const px = p.x + nx * d, pz = p.z + nz * d;
+        if (terrainHeightAt(px, pz) > BEACH_TOP) break; // the sand flat ends where the ground climbs
+        if (inland(px, pz)) break; // a fishpond's dike is not sand
+        if (roadClearance(px, pz, 12) < 7) break; // the seafront street marks the built edge
+        if (nearestBuildingDistance(px, pz) < 6) break; // and so does the first house
+        w = d;
+      }
+      widths.push(w);
+      // seaward: the bar at the river mouth, and the ordinary slope everywhere else
+      bars.push(BAR_MAX * (1 - smoothstep(BAR_NEAR, BAR_FAR, toRiver(p.x, p.z))));
     }
-    const sandStrip = (aPts, bPts, ya, yb) => {
+    // smooth both along the coast, so the band and the bar read as one continuous shore rather than steps
+    const smooth = (values, taps) => values.map((_, i) => {
+      let sum = 0;
+      for (let k = -taps; k <= taps; k++) sum += values[(i + k + values.length) % values.length];
+      return sum / (2 * taps + 1);
+    });
+    const widthS = smooth(smooth(widths, 2), 2);
+    const barS = smooth(bars, 3);
+
+    const inner = [];
+    const outer = [];
+    const outerY = [];
+    for (let i = 0; i < ring.length; i++) {
+      const p = ring[i];
+      const [nx, nz] = normals[i];
+      inner.push([p.x + nx * widthS[i], p.z + nz * widthS[i]]);
+      const reach = 8 + barS[i];
+      outer.push([p.x - nx * reach, p.z - nz * reach]);
+      // the bar stands above the waterline; the ordinary slope goes under it
+      outerY.push(barS[i] > 3 ? 0.02 : ISLAND_BOUNDS.waterLevel - 0.3);
+    }
+    // The coast ring is not consistently wound, so every quad is wound here by its own signed area in xz: a face that
+    // came out clockwise (pointing down) would be culled, and a down-facing one left double-sided would light black.
+    const sandStrip = (aPts, aY, bPts, bY) => {
       const pos = [], nor = [], uv = [];
       for (let i = 0; i < aPts.length; i++) {
         const j = (i + 1) % aPts.length;
-        for (const [p, y] of [[aPts[i], ya], [aPts[j], ya], [bPts[j], yb], [aPts[i], ya], [bPts[j], yb], [bPts[i], yb]]) {
-          pos.push(p[0], y, p[1]);
+        const ya = Array.isArray(aY) ? aY[i] : aY, ya2 = Array.isArray(aY) ? aY[j] : aY;
+        const yb = Array.isArray(bY) ? bY[i] : bY, yb2 = Array.isArray(bY) ? bY[j] : bY;
+        const A = [aPts[i][0], ya, aPts[i][1]];
+        const B = [aPts[j][0], ya2, aPts[j][1]];
+        const C = [bPts[j][0], yb2, bPts[j][1]];
+        const D = [bPts[i][0], yb, bPts[i][1]];
+        const area = (B[0] - A[0]) * (C[2] - A[2]) - (B[2] - A[2]) * (C[0] - A[0]);
+        const tri = area <= 0 ? [A, B, C, A, C, D] : [A, C, B, A, D, C];
+        for (const p of tri) {
+          pos.push(p[0], p[1], p[2]);
           nor.push(0, 1, 0);
           uv.push(0, 0);
         }
       }
       return geometryFromArrays(pos, nor, uv);
     };
-    const upper = new THREE.Mesh(sandStrip(inner, coast, 0.09, 0.02), sandMat);
-    const lower = new THREE.Mesh(sandStrip(coast, outer, 0.02, ISLAND_BOUNDS.waterLevel - 0.3), sandMat);
+    beachInnerEdge = inner;
+    const upper = new THREE.Mesh(sandStrip(inner, 0.09, coast, 0.02), sandMat);
+    const lower = new THREE.Mesh(sandStrip(coast, 0.02, outer, outerY), sandMat);
     upper.receiveShadow = lower.receiveShadow = true;
     group.add(upper, lower);
   }
@@ -228,7 +328,16 @@ function buildCityGrid(scene) {
     for (let i = 0; i < flat.length; i += 2) out.push({ x: flat[i], z: flat[i + 1] });
     return out;
   };
-  for (const [, flat] of GEO.water) group.add(createFlatPolygonMesh(toPts(flat), WATER_Y, waterMat, true));
+  const dikeGeos = [];
+  for (const [kind, flat] of GEO.water) {
+    const ring = toPts(flat);
+    group.add(createFlatPolygonMesh(ring, WATER_Y, waterMat, true));
+    if (kind !== 'Fishpond') continue;
+    // a fishpond is a shallow pool inside an earth dike: a low bank around the water, 4 m wide
+    const bank = offsetPolygonInward(ring, -4);
+    if (bank) dikeGeos.push(createFlatPolygonMesh(bank, WATER_Y + 0.16, groundMat, true).geometry);
+  }
+  mergeInto(dikeGeos, groundMat);
 
   // 3. RAISED SIDEWALKS & GRANITE CURBSTONES: every curb island between the roadways (city-config.js BLOCKS)
   const sidewalkMat = createSidewalkMaterial();
@@ -335,6 +444,7 @@ export {
   buildCityGrid,
   centralParkClearings,
   parkTreeSites,
+  beachInnerEdge,
   parkLampSites,
   pavedPlazaRects,
   sidewalkBlocks

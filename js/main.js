@@ -13,6 +13,7 @@ import { buildCityBlocks } from './buildings.js';
 import { buildStreetDetails } from './street-details.js';
 import { createTrafficSystem, createHighwayTraffic } from './traffic.js';
 import { buildRoadPaint } from './road-paint.js';
+import { buildTerrain } from './terrain.js';
 import { ThirdPersonControllerManager } from './controllers.js';
 import { TouchControls } from './touch-controls.js';
 import { GamepadControls } from './gamepad-controls.js';
@@ -35,7 +36,7 @@ async function initApp() {
   // the stylesheet animates). The fill glides through a stage as a compositor transition, so it keeps moving while the
   // stage's synchronous work blocks the main thread, at the pace the earlier stages ran at on this machine.
   const STAGE_MS = {
-    data: 1800, renderer: 50, lighting: 60, cityGrid: 1800, landmarks: 120, blocks: 2100,
+    data: 1800, renderer: 50, lighting: 60, cityGrid: 1800, terrain: 900, landmarks: 120, blocks: 2100,
     streetDetails: 2200, traffic: 860, roadPaint: 170, controllers: 50, culling: 730, ui: 50, postFX: 60,
     compile: 3900, warmup: 1950, gpu: 300
   };
@@ -132,6 +133,9 @@ async function initApp() {
   await showLoadingStage('Building streets, parks and waterfronts...', 'cityGrid');
   const cityGrid = buildCityGrid(scene);
   markInit('cityGrid');
+  await showLoadingStage('Raising the hills and the horizon...', 'terrain');
+  const terrain = buildTerrain(scene);
+  markInit('terrain');
   await showLoadingStage('Building the schools and the town kit...', 'landmarks');
   const landmarks = buildGubatLandmarks(scene);
   markInit('landmarks');

@@ -63,6 +63,96 @@ the street blade: blue field, white keyline, **GB** in Archivo condensed — dra
 in step with the interface. `tools/make-icons.mjs` regenerates both (it needs Playwright, like the QA screenshot
 passes); the page also sets `theme-color` to the signage blue, so Android's browser chrome matches.
 
+## Terrain
+
+The ground around the town comes from **SRTM 1 arc-second** (30 m, NASA/NGA — public domain, *SRTM data courtesy of the
+U.S. Geological Survey*), served as 1° HGT squares by Mapzen's Terrain Tiles on AWS Open Data. `tools/build-terrain.mjs`
+downloads the squares it needs into `sources/terrain/` (gitignored, ~7 MB each) and writes two height grids into
+`js/terrain-geodata.js` + `.bin.gz` (48 KB gzip):
+
+| Grid | Cell | Covers | For |
+|---|---|---|---|
+| `NEAR` | 40 m | the land ring and its margin, x −6,200…3,200, z −4,400…5,700 | the hills the town sits among |
+| `FAR` | 400 m | 60 × 60 km centred on the town | the horizon: the ridge and Mount Bulusan |
+
+Copernicus DEM GLO-30 is the cleaner surface (TanDEM-X) and its Philippines tiles *are* released, but it is a **DSM** —
+buildings and canopy included — and arrives as a COG per degree square, which needs a TIFF reader; SRTM needs `gunzip`
+and a typed array. ALOS AW3D30 is a third option (JAXA, registration). **Google is not a source**: its Elevation API is
+not in the demo key's supported set, and its terms forbid deriving or caching data from Maps. OSM carries no elevation
+here at all — the cached Gubat response has zero `ele` tags and no peaks, and OSM has no contours.
+
+What the data says, and what the scene does with it:
+
+| Place | SRTM | In the scene |
+|---|---|---|
+| Poblacion, the market | 12 m | 0 — the town is a flat plate, and every road, building, tree, prop, vehicle and pedestrian is placed against it |
+| Transport terminal, the fishponds | 2–7 m | 0 — inside the flat zone |
+| Hills, 3–5 km west | 30–100 m | the near mesh, rising out of the shelf |
+| Mount Bulusan, 17 km SSW | 1,491 m (true 1,565) | the far mesh, a silhouette on the horizon |
+
+Three decisions are worth knowing:
+
+1. **The town stays flat on purpose.** The DEM says the poblacion spans 2–12 m over 1.5 km — a 0.7% grade, which is
+   invisible — while a road ribbon, a kerb and a house all assume y ≈ 0. Moving them all onto the surface is *stage 2*
+   and only worth it if the town's own slope ever matters.
+2. **The near mesh sits over the flat plate and is drawn only where the ground rises** (more than 0.3 m). The coastline,
+   the beach band, the fishponds and the whole town therefore keep their exact geometry — no jagged grid edge along the
+   shore, no z-fighting with the roads.
+3. **Where a road runs, the ground is held level** — a 70 m corridor rising to the real hills over 320 m either side —
+   because the road ribbons and their markings are flat at y ≈ 0.01. It reads as a graded road cutting through rolling
+   ground; the hills between the corridors are therefore softer than the DEM's. Terrain-following roads are the first
+   item of stage 2 for exactly this reason.
+
+The far mesh is deliberately **fog-free**: the scene's exponential fog erases anything past ~4 km, which would take the
+mountain with it. Instead it fades into the sky's own horizon colour, partly and darkened, so Bulusan stays a silhouette
+against a bright sky — which is what it is in Gelo's own photograph of the beach at dusk.
+
+## Greenery
+
+Gubat is a very green town — its satellite view is mostly canopy, not roofs and roads. The port reproduces that with
+**one shared field** and two readers of it:
+
+- `js/forest.js` `forestCover(x, z)` is two sines (a ~2 km grove scale over a ~700 m clump scale), 0 in the open and 1
+  in the densest woods. It is plain maths on purpose: `js/tsl-materials.js` mirrors the same two sines in TSL, so the
+  trees and the ground agree about where the woods are without sharing a texture.
+- `js/land-trees.js` `scatterLandTrees()` walks a jittered grid over the land and plants a tree at each cell with a
+  probability set by `forestCover` — groves come out nearly closed, clearings nearly empty. Spacing follows the caller:
+  **13 m on the hills** (ground more than 12 m up), **15 m in the town**, **26 m in the open fields**. It is a pure
+  function of its callbacks (`isFree`, `y`, `spacing`), so it is unit-tested without the app.
+- `createGroundMaterial()` paints the same field into the ground: a dark canopy floor mottled with lighter crowns,
+  blended in where the cover is high, with a height bonus so the hills inland read wooded through and through.
+
+`js/street-details.js` supplies the two facts the scatter cannot know: `isFree` (inside the land ring, landward of the
+beach's inner edge, more than 6 m from a roadway edge, more than 2.5 m from a surveyed footprint, not in a pond or the
+river) and `y` (the terrain relief, so a tree in the hills is not buried). The result is **~87,500 trees** on the land
+plus 474 kerbside ones, at 60 fps.
+
+Two things were learned fixing this:
+
+- **A cap on the scatter is a bias, not a budget.** The sweep runs west→east from the hills to the bay, so a `max` that
+  binds truncates the *town* and leaves the hills planted. The cap is 120,000 and the real count is well under it.
+- **The sand strips were built from a ring with unknown winding** and made double-sided to hide it. Half the quads were
+  therefore back-facing, and they lit **black** — a broken row of dark rectangles along the waterline, visible from the
+  drone and at the fly ceiling. `sandStrip()` now winds every quad by its own signed area in xz, and the sand material
+  is single-sided again.
+
+## Time of day
+
+Five presets, in the order a day runs — **dawn → noon → sunset → dusk → night**, so clicking along the toolbar moves the sun the way the day does. The sun is where Gubat's own compass says it should be: the bay is **east**, the hills are **west**, so
+the sun comes up over the water and goes down inland. Bearings are degrees from true north, and the world's axes point
+at true north (`GRID_BEARING = 0` in `js/lighting.js`), so no grid rotation is involved.
+
+| Preset | Sun | What it is |
+|---|---|---|
+| **Sunrise** | 6° up, bearing **92°** (E) | the sun out of the bay, morning mist, long shadows down the streets |
+| **Midday** | 71° up, bearing **180°** (S) | solar noon in the tropics: high sun, short shadows |
+| **Golden Hour** | 5.5° up, bearing **272°** (W) | sunset over the hills; the default look |
+| **Blue Hour** | 6° *below* the horizon, bearing **279°** (W) | civil twilight — the glow is where the sun went down, and the full moon is rising at 98° (E) over the bay, which is why the water is bright on that side |
+| **Night** | 24° below, bearing 330° | the moon high in the south-east, the town's own lights carrying |
+
+Upstream put these bearings on Manhattan's grid (a 299° sunset "straight down the cross streets"), which on Gubat's
+true-north frame pointed the sunset 27° north of west and left no sunrise at all.
+
 ## Regenerating the data
 
 Everything is generated from cached OpenStreetMap responses and the downloaded ML datasets; nothing is hand-edited.
@@ -125,5 +215,6 @@ was deleted rather than kept red.
   `MANHATTAN_COASTLINE` (and Gubat's landmarks as `NYC_LANDMARKS`). The key is generated, so renaming it means
   regenerating the geodata and its readers together.
 - The **audio** is still New York-shaped: the engine voices, horns and rumble beds came with upstream.
+- **The town itself is flat.** It sits on a level plate at y = 0 by design (see *Terrain* above); the hills and the horizon around it are real. The hills between road corridors are softer than the DEM's until the roads follow the terrain.
 - The world **west of the highway** has no data — the streets and the ground simply end. The land ring closes past
   everything the town uses, so nothing floats, but there is nothing to see out there.

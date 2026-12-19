@@ -10,7 +10,7 @@ The HUD is the town's own sign language rather than a game layer: one family (**
 
 ## Status
 
-**M3 — Manhattan stripped, Gubat in place.** `js/gubat-geodata.js` and `js/tree-geodata.js` (both from `tools/build-gubat.mjs`) carry the coastline, roads, road graph, blocks, water and street trees; `js/city-config.js` and `js/city-grid.js` are Gubat's; the land is ground with asphalt road ribbons, kerbside trees and the fishponds drawn; the traffic drives the real street graph; map, teleports, cameras and signage name Gubat and its neighbours. The surrounding-boroughs, modelled-landmark, subway and Manhattan-geodata modules have been deleted. `qa/` holds the OSM overlay sheet used to check the port against the real place.
+**M3 — Manhattan stripped, Gubat in place.** `js/gubat-geodata.js` and `js/tree-geodata.js` (both from `tools/build-gubat.mjs`) carry the coastline, roads, road graph, blocks, water and street trees; `js/city-config.js` and `js/city-grid.js` are Gubat's; the land is ground with asphalt road ribbons, kerbside trees and the fishponds drawn; the traffic drives the real street graph; map, teleports, cameras and signage name Gubat and its neighbours. The surrounding-boroughs, modelled-landmark, subway and Manhattan-geodata modules have been deleted. `qa/` holds the OSM overlay sheet used to check the port against the real place. Beyond the streets, Gubat is a **green town** — the canopy field in `js/forest.js` drives a land-wide tree scatter (`js/land-trees.js`, ~87,500 trees) and paints the same woods into the ground material.
 
 | Parameter | Value |
 |---|---|
@@ -35,7 +35,11 @@ never read by the app, dev keys live in `~/.config/`, and `private/` sits outsid
 | `js/main.js` | Setup and frame loop |
 | `js/building-geodata.js` + `.bin.gz` | **Generated** — **4,508** buildings from satellite-derived footprints (Microsoft + Google Open Buildings), via `tools/build-buildings-sat.mjs`. OpenStreetMap footprints are the fallback (`tools/build-osm.mjs`) |
 | `js/gubat-geodata.js` | **Generated** — Gubat coastline, roads, road graph, blocks, water, landmarks, via `tools/build-gubat.mjs` |
+| `js/terrain-geodata.js` + `.bin.gz` | **Generated** — SRTM 30 m heights: a 40 m grid over the world and a 400 m one out to 30 km (the horizon), via `tools/build-terrain.mjs` |
+| `js/terrain.js` | Builds the ground from it: the inland hills over the flat plate, and the far ridges + Mount Bulusan on the horizon |
 | `js/tree-geodata.js` | **Generated** — Gubat street-tree candidates, via `tools/build-gubat.mjs` |
+| `js/forest.js` | Where the canopy is — one field read by both the tree scatter and the ground material, so a grove looks like a grove from the air and from the street |
+| `js/land-trees.js` | The land scatter: trees over the fields, the hills and the gaps between the houses, on a jittered grid whose spacing follows the caller |
 | `js/city-config.js` | Gubat spatial config: shoreline scanline, roads, blocks, districts, teleports, labels |
 | `js/city-grid.js` | Builds the bay, the sand beachfront, ground, road ribbons, water, sidewalk islands and the town park |
 | `js/gubat-anchors.js` | **Plain data** — the town's own landmarks (parish church at Gelo's coordinates, municipal hall, public market, transport terminal, barangay hall, the schools OSM lacks) and the high-school lot override |
@@ -45,6 +49,7 @@ never read by the app, dev keys live in `~/.config/`, and `private/` sits outsid
 | `tools/build-osm.mjs` | OSM → buildings (any bbox) — the fallback where the satellite sets are not at hand. Node 18+, no deps |
 | `tools/build-buildings-sat.mjs` | Satellite-derived footprints → `js/building-geodata.js` + `.bin.gz` (Microsoft CSV with confidence, Google GeoJSONL, optional merge, land filter). Reads the gitignored `sources/` |
 | `tools/build-gubat.mjs` | OSM → `js/gubat-geodata.js` + `js/tree-geodata.js` (coast, roads, graph, blocks, water, trees) |
+| `tools/build-terrain.mjs` | SRTM HGT tiles (AWS Open Data, no key, cached in `sources/terrain/`) → `js/terrain-geodata.js` + `.bin.gz` |
 | `tools/make-icons.mjs` | Redraws `favicon.ico` + `apple-touch-icon.png` from the HUD's marker (Playwright; the icons are committed) |
 | `tools/qa-osm-overlay.mjs` | Our geometry drawn over the OpenStreetMap raster, for eyeballing against the place (see `qa/README.md`) |
 | `tools/qa-google-sat.mjs`, `tools/qa-places.mjs` | Google-satellite and Places reference sheets into the workspace's `private/gubat-refs/` — dev tools, never deployed |
@@ -55,7 +60,7 @@ never read by the app, dev keys live in `~/.config/`, and `private/` sits outsid
 | `css/style.css` | The HUD design system and every component style: tokens, glass panels, the street blade, the atlas |
 | `sources/` | **gitignored, never deployed** — the downloaded ~2.7 GiB coverage and road datasets (Microsoft `33b_buildings.csv.gz` + `Southeastern_Asia.zip`, Google `philippines.geojsonl.zip`) |
 | `tools/geo-*.mjs`, `tools/build-geodata.mjs` | Manhattan geodata pipeline — reference only; `geo-base.mjs` is a live dependency of `build-gubat.mjs`. Its `tools/data/*` caches are **gitignored** (re-downloadable, never read by this port) |
-| `tests/` | The suite, green: `node --test tests/*.test.cjs tests/*.test.mjs tests/tools/*.test.mjs` (244 pass). Gubat's data is pinned (4,508 footprints, heights 6/10/13 m, all inside the land ring), not Manhattan's |
+| `tests/` | The suite, green: `node --test tests/*.test.cjs tests/*.test.mjs tests/tools/*.test.mjs` (253 pass). Gubat's data is pinned (4,508 footprints, heights 6/10/13 m, all inside the land ring), not Manhattan's |
 | `SITE-DETAILS.md` | The deep end for humans: the data tables, the interface system, regenerating, QA, known rough edges (the README stays a README) |
 | `media/` | The README's screenshots (WebP) |
 | `favicon.ico`, `apple-touch-icon.png` | The site icons — the HUD's street-blade marker, drawn by `tools/make-icons.mjs` (needs Playwright) |
@@ -72,6 +77,9 @@ node tools/build-buildings-sat.mjs --source sources/33b_buildings.csv.gz --conf 
 # regenerate the geography and street trees (offline)
 node tools/build-gubat.mjs
 
+# regenerate the terrain (downloads the SRTM squares once, caches them in sources/terrain/)
+node tools/build-terrain.mjs
+
 # check the port against the real place (writes qa/osm-overlay.html)
 node tools/qa-osm-overlay.mjs [zoom] [minX minZ maxX maxZ]
 
@@ -86,7 +94,7 @@ Needs a **WebGPU** browser: Chrome/Edge 113+ desktop, **Chrome 121+ on Android**
 ## Rules
 
 - **Never hand-edit generated files** — `js/*-geodata.js`, `*.bin.gz`. Regenerate them (`tools/build-buildings-sat.mjs` for buildings, `tools/build-gubat.mjs` for geography + trees).
-- **OSM attribution is required** — `© OpenStreetMap contributors, ODbL 1.0` — and so are the building-footprint credits (Microsoft, CDLA Permissive 2.0; Google Open Buildings, CC BY-4.0 / ODbL). Keep them in `README.md`, in generated headers and in the `qa/` sheet.
+- **Attribution is required.** `© OpenStreetMap contributors, ODbL 1.0`; the terrain is SRTM (NASA/NGA, public domain — *SRTM data courtesy of the U.S. Geological Survey*); the building footprints are Microsoft (CDLA Permissive 2.0) and Google Open Buildings (CC BY-4.0 / ODbL). Keep them in `README.md`, in the generated headers, on screen (the minimap line and the atlas legend) and in the `qa/` sheet.
 - **Keep upstream engine modules untouched** where possible. Every local change is listed in `contexts/features.md`.
 - **No new dependencies, no build step** unless forced — record the reason in `contexts/features.md`.
 - **Right-hand traffic** — same as upstream, no lane change needed for PH.

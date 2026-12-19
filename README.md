@@ -39,13 +39,18 @@ would not). Nothing secret is in the repo — the dev keys live in `~/.config/`,
 
 - **The real town** — Gubat's coastline, 108 road polylines, 72 curb islands and 144 water bodies from OpenStreetMap,
   drawn as ground, asphalt road ribbons and a sand beachfront along the bay.
+- **Real terrain** — the ground is not a plane: the inland hills rise 30–100 m out of the coastal shelf, and the horizon
+  carries the ridge and **Mount Bulusan** (1,491 m, 17 km south-west) as the dark silhouette you see from the beach,
+  from SRTM 30 m.
 - **4,508 buildings** from satellite-derived footprints (Microsoft Global ML + Google Open Buildings), pulled off the
   roadways edge by edge.
 - **Gubat's own public buildings** — the parish church beside Christ The King Park, the municipal hall, the public
   market, the transport terminal, a barangay hall, and a school kit (classroom blocks, covered walkways, a covered
   court, gates with painted name boards) on every school lot.
-- **A living street** — AI traffic on the real road graph, pedestrians with routes and signals, kerbside trees, shop
-  signage carrying the town's own names, and day/night lighting.
+- **A living street** — AI traffic on the real road graph, pedestrians with routes and signals, shop signage carrying
+  the town's own names, and day/night lighting.
+- **A green town** — Gubat is mostly canopy from the air, so the fields, the hills and the gaps between the houses are
+  planted too: ~87,500 trees on the land and 474 kerbside, with the woods painted into the ground itself.
 - **Four ways to travel** — on foot, by car, by bicycle, by helicopter — with 9 teleport spots and 14 cameras.
 - **The Gubat Street Atlas** (<kbd>M</kbd>) — searchable, landmark pins, click-to-teleport and a route line.
 
@@ -82,6 +87,8 @@ traffic and pedestrians — so expect a phone to draw the same town at a lower f
 - **Code:** [Slop New York](https://github.com/mrdoob/slop-newyork) by mrdoob, MIT — see [`LICENSE`](LICENSE).
 - **Map data:** © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0 — coastline, streets,
   blocks, water, landmarks, street trees.
+- **Terrain:** SRTM 1 arc-second (NASA/NGA, public domain) via Mapzen's Terrain Tiles on AWS Open Data — *SRTM data
+  courtesy of the U.S. Geological Survey*.
 - **Building footprints:** Microsoft Global ML Building Footprints (CDLA Permissive 2.0) and Google Open Buildings v3
   (CC BY-4.0 / ODbL 1.0).
 - The same notices travel with the map on screen: a line under the minimap, and one in the atlas legend.

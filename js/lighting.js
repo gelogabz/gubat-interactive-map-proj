@@ -51,7 +51,7 @@ const SHADOW_MIN_SUN_Y = Math.sin(5 * Math.PI / 180);
 const TIME_PRESETS = {
   golden: {
     id: 'golden',
-    sunDir: skyDirection(6, 299), // 19:50, straight down the cross streets
+    sunDir: skyDirection(5.5, 272), // 17:55 — a tropical sunset, just north of due west, over the hills inland
     lightColor: 0xffbb78, // the sun through 9 air masses
     lightIntensity: 5.0,
     hemiSky: 0x9abbe6,
@@ -97,10 +97,34 @@ const TIME_PRESETS = {
     glowZenith: 0x000000,
     glowHorizon: 0x000000
   },
+  sunrise: {
+    id: 'sunrise',
+    sunDir: skyDirection(6, 92), // 05:45 — a tropical sunrise, just south of due east, out of the bay
+    lightColor: 0xffc98e, // low sun through the morning haze
+    lightIntensity: 5.0,
+    hemiSky: 0xa8c4e4,
+    hemiGround: 0xc79a72,
+    hemiIntensity: 1.32,
+    skyTop: 0x3d6ca6,
+    skyHorizon: 0xf4e2c6,
+    fogColor: 0xdcd8cc,
+    fogDensity: 0.00038, // the morning mist over the water lingers
+    interiorGlow: 0.22,
+    roadWetness: 0.34,
+    envIntensity: 0.5,
+    canyonBounce: 0.44,
+    mieCoefficient: 0.045,
+    cloudCoverage: 0.34,
+    cloudDensity: 0.36,
+    skyExposure: 0.22,
+    nightFactor: 0.0,
+    glowZenith: 0x000000,
+    glowHorizon: 0x000000
+  },
   twilight: {
     id: 'twilight',
-    sunDir: skyDirection(-5, 305), // 20:55, civil twilight: no direct sunlight, only the sky
-    moonDir: skyDirection(8, 125), // the full moon rising
+    sunDir: skyDirection(-6, 279), // 18:35, civil twilight: the sun is just below where it set, no direct light left
+    moonDir: skyDirection(9, 98), // the full moon rising out of the bay
     lightColor: 0x8cb0e8,
     lightIntensity: 0.0, // moonlight is lost in the twilight
     hemiSky: 0x4c6ca8,
@@ -124,8 +148,8 @@ const TIME_PRESETS = {
   },
   midnight: {
     id: 'midnight',
-    sunDir: skyDirection(-20, 335), // 23:00
-    moonDir: skyDirection(22, 165), // a full moon, low in the south
+    sunDir: skyDirection(-24, 330), // 23:00, well below the horizon
+    moonDir: skyDirection(28, 128), // a full moon, south-east and high
     lightColor: 0x8cb0e8,
     lightIntensity: 0.5, // faint next to the street lights
     hemiSky: 0x3b3a44, // the light-polluted sky

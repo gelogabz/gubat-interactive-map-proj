@@ -80,3 +80,4 @@ function placeStreetTrees(points, existingSites, isClear) {
 }
 
 export { placeStreetTrees };
+

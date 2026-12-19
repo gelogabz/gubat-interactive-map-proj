@@ -236,7 +236,7 @@ fs.writeFileSync(path.join(OUT_DIR, 'building-geodata.js'), header + module_);
 fs.writeFileSync(path.join(OUT_DIR, 'building-geodata.bin.gz'), gz);
 // The final footprint set, for the QA overlay (qa/osm-overlay.mjs) to draw exactly what the app renders
 fs.mkdirSync(path.join(ROOT, 'qa'), { recursive: true });
-fs.writeFileSync(path.join(ROOT, 'qa', 'buildings-world.json'), JSON.stringify(buildings.map((b) => b.polygons.flatMap((p) => p[0]).map(([x, z]) => [x * 0.5, z * 0.5]))));
+fs.writeFileSync(path.join(ROOT, 'qa', 'buildings-world.json'), JSON.stringify(buildings.map((b) => b.polygons.flatMap((p) => p[0]).map(([x, z]) => [x, z]))));
 log(`wrote js/building-geodata.js + .bin.gz — ${buildings.length.toLocaleString('en-US')} buildings, ${(gz.length / 1024).toFixed(0)} KB gzip (${(bin.length / 1024).toFixed(0)} KB raw)`);
 
 // --- checks: how many reach the street, and the size mix ------------------------------------------------------------

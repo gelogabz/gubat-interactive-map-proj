@@ -16,9 +16,13 @@ import { cityUniforms, createTreeGrateMaterial } from './tsl-materials.js';
 import { createTreeField } from './trees.js';
 import { REAL_TREES } from './tree-geodata.js';
 import { placeStreetTrees } from './tree-placements.js';
+import { scatterLandTrees } from './land-trees.js';
 import { createFoodCartParts } from './street-props.js';
-import { pavedPlazaRects, centralParkClearings, parkTreeSites, parkLampSites } from './city-grid.js';
+import { pavedPlazaRects, centralParkClearings, parkTreeSites, parkLampSites, beachInnerEdge } from './city-grid.js';
 import { pointInPolygon, polygonBounds, distToSegment } from './polygon.js';
+import { MANHATTAN_COASTLINE, roadClearance } from './city-config.js';
+import { GEO } from './gubat-geodata.js';
+import { nearestBuildingDistance, landReliefAt } from './terrain.js';
 import { hashPos } from './random.js';
 
 // Instanced street furniture, traffic signals, trees and nearby light pools.
@@ -714,6 +718,42 @@ function buildStreetDetails(scene, colliders = []) {
   let sidewalkTreePositions = placeStreetTrees(REAL_TREES, treePositions,
     (x, z) => !inPlaza(x, z, 1.5) && isClearOfPoles(x, z, 2.2));
   for (const tree of sidewalkTreePositions) treePositions.push(tree);
+
+  // C. The land itself: Gubat's satellite view is mostly canopy, so the fields, the hills and the gaps between the
+  //    houses are planted too — not on a road, a house, a pond or the sand, and lifted onto the terrain
+  const ponds = GEO.water.map(([, flat]) => {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < flat.length; i += 2) {
+      minX = Math.min(minX, flat[i]); maxX = Math.max(maxX, flat[i]);
+      minZ = Math.min(minZ, flat[i + 1]); maxZ = Math.max(maxZ, flat[i + 1]);
+    }
+    return { flat, minX, maxX, minZ, maxZ };
+  });
+  const inWater = (x, z) => {
+    for (const w of ponds) {
+      if (x < w.minX - 5 || x > w.maxX + 5 || z < w.minZ - 5 || z > w.maxZ + 5) continue;
+      for (let i = 0, j = w.flat.length - 2; i < w.flat.length; j = i, i += 2) {
+        if ((w.flat[i + 1] > z) !== (w.flat[j + 1] > z) &&
+          x < (w.flat[j] - w.flat[i]) * (z - w.flat[i + 1]) / (w.flat[j + 1] - w.flat[i + 1]) + w.flat[i]) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  const landTreeSites = scatterLandTrees({
+    centre: [0, 0],
+    y: (x, z) => landReliefAt(x, z),
+    // a woodland on the hills, a green town, and open fields between
+    spacing: (x, z) => (landReliefAt(x, z) > 12 ? 13 : Math.hypot(x, z) < 900 ? 15 : 26),
+    isFree: (x, z) => pointInPolygon(MANHATTAN_COASTLINE, x, z)
+      && !pointInPolygon(beachInnerEdge, x, z) // the sand is not planted
+      && roadClearance(x, z, 10) > 6 // behind the property line, where the kerbside trees stop
+      && nearestBuildingDistance(x, z) > 2.5
+      && !inWater(x, z)
+  });
+  for (const tree of landTreeSites) treePositions.push(tree);
+  console.info(`[streetDetails] ${landTreeSites.length} land trees scattered`);
   const treeField = createTreeField(scene, treePositions, colliders);
   group.add(treeField.group);
   sidewalkTreePositions = sidewalkTreePositions.filter((t) => treeField.sites.has(t));
