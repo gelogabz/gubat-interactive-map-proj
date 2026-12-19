@@ -8,3 +8,16 @@
 # Large source datasets (Microsoft / Google building footprints, ~2 GB) — optional, only needed to re-run
 # tools/build-buildings-sat.mjs; never deployed
 sources/
+
+# Caches for the *Manhattan* reference pipeline (tools/geo-*.mjs, tools/build-geodata.mjs, the frozen upstream
+# toolchain): ~15 MB this port never reads, and every one of them is re-downloadable. The two Gubat caches
+# (gubat-osm.json, gubat-osm-m2.json) are NOT ignored — tools/build-osm.mjs and tools/build-gubat.mjs read them.
+tools/data/cscl_manhattan.json
+tools/data/dcp_boroughs.json
+tools/data/mta_subway_entrances.json
+tools/data/nycparks_manhattan.json
+tools/data/osm_centralpark.json
+tools/data/osm_coastline.json
+tools/data/osm_landmarks.json
+tools/data/osm_piers.json
+tools/data/q_*.overpassql

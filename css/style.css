@@ -820,6 +820,8 @@ body.hud-minimized .icon-show {
   color: var(--text);
 }
 
+.credit-short { display: none; }
+
 /* ------------------------------------------------------------------------------------------------------------------
    Bottom centre: travel mode switcher & keyboard guide
    ------------------------------------------------------------------------------------------------------------------ */
@@ -1368,6 +1370,9 @@ body[data-mode='helicopter'] .gauge-alt {
 }
 
 @media (max-width: 620px) {
+  .credit-full { display: none; }
+  .credit-short { display: inline; }
+  .map-credit { max-width: none; font-size: 9.5px; }
   .time-btn.active .seg-label { display: none; }
   .time-btn.active { padding: 0 9px; gap: 0; }
   .radar { display: none; }
@@ -1481,7 +1486,8 @@ body.touch-enabled .toolbar-divider,
 body.touch-enabled .seg-label { display: none; }
 
 body.touch-enabled .hud-top-right { top: max(var(--edge), env(safe-area-inset-top)); right: max(var(--edge), env(safe-area-inset-right)); }
-body.touch-enabled .toolbar { gap: 2px; padding: 4px; }
+body.touch-enabled .toolbar { gap: 0; padding: 3px; }
+body.touch-enabled .toolbar-divider { margin: 0 3px; }
 body.touch-enabled .time-btn,
 body.touch-enabled .time-btn.active { height: 44px; min-width: 44px; padding: 0 8px; gap: 0; }
 body.touch-enabled .tool-btn { min-width: 44px; min-height: 44px; }
@@ -1505,7 +1511,7 @@ body.touch-enabled .pop-item { min-height: 44px; }
 }
 
 @media (max-height: 500px) {
-  body.touch-enabled .hud-bottom-left { display: none; }
+  body.touch-enabled #hud-location { display: none; }
   body.touch-enabled .hud-bottom-right { top: calc(max(var(--edge), env(safe-area-inset-top)) + 58px); }
   #touch-controls { bottom: max(var(--edge), env(safe-area-inset-bottom)); }
 }

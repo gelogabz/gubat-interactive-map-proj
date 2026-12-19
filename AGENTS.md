@@ -45,6 +45,7 @@ never read by the app, dev keys live in `~/.config/`, and `private/` sits outsid
 | `tools/build-osm.mjs` | OSM → buildings (any bbox) — the fallback where the satellite sets are not at hand. Node 18+, no deps |
 | `tools/build-buildings-sat.mjs` | Satellite-derived footprints → `js/building-geodata.js` + `.bin.gz` (Microsoft CSV with confidence, Google GeoJSONL, optional merge, land filter). Reads the gitignored `sources/` |
 | `tools/build-gubat.mjs` | OSM → `js/gubat-geodata.js` + `js/tree-geodata.js` (coast, roads, graph, blocks, water, trees) |
+| `tools/make-icons.mjs` | Redraws `favicon.ico` + `apple-touch-icon.png` from the HUD's marker (Playwright; the icons are committed) |
 | `tools/qa-osm-overlay.mjs` | Our geometry drawn over the OpenStreetMap raster, for eyeballing against the place (see `qa/README.md`) |
 | `tools/qa-google-sat.mjs`, `tools/qa-places.mjs` | Google-satellite and Places reference sheets into the workspace's `private/gubat-refs/` — dev tools, never deployed |
 | `tools/qa-road-diff.mjs` | Diffs our roads against the Microsoft ML Road Detections (ODbL) for the same box: prints where the imagery shows a street we have none within 20 m of, and writes `qa/road-gaps-world.json` for the overlay |
@@ -53,8 +54,11 @@ never read by the app, dev keys live in `~/.config/`, and `private/` sits outsid
 | `tools/data/gubat-osm-m2.json` | Cached Overpass response for the roads, coast, water and amenities |
 | `css/style.css` | The HUD design system and every component style: tokens, glass panels, the street blade, the atlas |
 | `sources/` | **gitignored, never deployed** — the downloaded ~2.7 GiB coverage and road datasets (Microsoft `33b_buildings.csv.gz` + `Southeastern_Asia.zip`, Google `philippines.geojsonl.zip`) |
-| `tools/geo-*.mjs`, `tools/build-geodata.mjs` | Manhattan geodata pipeline — reference; `geo-base.mjs` is a live dependency of `build-gubat.mjs` |
-| `tests/` | Upstream suites — pin Manhattan counts and the deleted modules; expected red until M4 |
+| `tools/geo-*.mjs`, `tools/build-geodata.mjs` | Manhattan geodata pipeline — reference only; `geo-base.mjs` is a live dependency of `build-gubat.mjs`. Its `tools/data/*` caches are **gitignored** (re-downloadable, never read by this port) |
+| `tests/` | The suite, green: `node --test tests/*.test.cjs tests/*.test.mjs tests/tools/*.test.mjs` (244 pass). Gubat's data is pinned (4,508 footprints, heights 6/10/13 m, all inside the land ring), not Manhattan's |
+| `SITE-DETAILS.md` | The deep end for humans: the data tables, the interface system, regenerating, QA, known rough edges (the README stays a README) |
+| `media/` | The README's screenshots (WebP) |
+| `favicon.ico`, `apple-touch-icon.png` | The site icons — the HUD's street-blade marker, drawn by `tools/make-icons.mjs` (needs Playwright) |
 
 ## Commands
 
@@ -77,7 +81,7 @@ node tools/build-osm.mjs --bbox 12.905,124.115,12.935,124.150 \
   --save tools/data/gubat-osm.json
 ```
 
-Needs **Chrome/Edge or Safari 26** (WebGPU), desktop.
+Needs a **WebGPU** browser: Chrome/Edge 113+ desktop, **Chrome 121+ on Android**, **Safari 26+** on iOS/iPadOS/macOS. Touch is a first-class layout (joystick, tap-to-teleport, pinch-zoom), verified at 390×844, 360 px and landscape.
 
 ## Rules
 
@@ -87,4 +91,4 @@ Needs **Chrome/Edge or Safari 26** (WebGPU), desktop.
 - **No new dependencies, no build step** unless forced — record the reason in `contexts/features.md`.
 - **Right-hand traffic** — same as upstream, no lane change needed for PH.
 - **Don't run git** — commits and history are Gelo's.
-- Keep `README.md`, this file, and `contexts/features.md` in sync with the state.
+- Keep `README.md`, `SITE-DETAILS.md`, this file, and `contexts/features.md` in sync with the state. The README stays short and human; detail goes to `SITE-DETAILS.md` or `contexts/features.md`.

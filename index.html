@@ -4,7 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Gubat Interactive Map</title>
-  <link rel="icon" href="data:," />
+  <!-- The HUD's own marker: the street blade (blue field, white keyline, GB). tools/make-icons.mjs draws them -->
+  <link rel="icon" href="./favicon.ico" sizes="any" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <meta name="theme-color" content="#0b4ea2" />
   <meta name="description" content="Gubat Interactive Map: a 3D browser map of Gubat, Sorsogon — walk, drive, cycle or fly through the town on OpenStreetMap streets, coast and satellite-derived buildings. After Slop New York (three.js WebGPU + TSL)." />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <!-- three.js r188dev, pinned to dev commit 1d37728 (GitHub, served by jsDelivr) -->
@@ -192,7 +195,10 @@
       <kbd class="radar-key">M</kbd>
     </aside>
     <!-- The map on screen is built from other people's data, so the credits travel with it, not only in the README -->
-    <p class="map-credit">Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>, ODbL · footprints Microsoft (CDLA) &amp; Google (CC BY-4.0)</p>
+    <p class="map-credit">
+      <span class="credit-full">Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>, ODbL · footprints Microsoft (CDLA) &amp; Google (CC BY-4.0)</span>
+      <span class="credit-short"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a> · Microsoft &amp; Google</span>
+    </p>
   </div>
 
   <!-- Bottom-Center: Third-Person Mode Switcher & Controls Guide -->

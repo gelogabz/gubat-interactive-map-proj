@@ -4,6 +4,11 @@ State as of 2026-12-20. Port of [Slop New York](https://github.com/mrdoob/slop-n
 
 ## Where the port is
 
+> Human-facing detail lives in [`SITE-DETAILS.md`](../SITE-DETAILS.md) (data tables, the interface system, regenerating,
+> QA, rough edges); the README is deliberately short. This file is the product-state record — every feature and every
+> local change to the upstream engine.
+
+
 | Milestone | Scope | State |
 |---|---|---|
 | M0 | Fetch upstream, serve locally, confirm WebGPU boots | **done** — headless Chromium (Playwright, `--enable-unsafe-webgpu --use-angle=metal`) renders at 60 fps |
