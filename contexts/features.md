@@ -1,0 +1,281 @@
+# gubat-interactive-map-proj — features
+
+State as of 2026-12-20. Port of [Slop New York](https://github.com/mrdoob/slop-newyork) to Gubat, Sorsogon. No build step; static files served directly.
+
+## Where the port is
+
+| Milestone | Scope | State |
+|---|---|---|
+| M0 | Fetch upstream, serve locally, confirm WebGPU boots | **done** — headless Chromium (Playwright, `--enable-unsafe-webgpu --use-angle=metal`) renders at 60 fps |
+| M1 | Regenerate buildings + trees from OSM for Gubat | **done** |
+| M2 | Replace street grid (`city-config.js`, `city-grid.js`) + geography with Gubat's | **done** — coast, roads, road graph, blocks, districts, teleports |
+| M3 | Strip Manhattan leftovers, draw the water and the trees, make streets read as streets | **done** |
+| — | Buildings from satellite-derived footprints instead of OSM | **done** — 4,508 buildings (see below) |
+| M4 | Update tests, README, credits | README + credits done; `tests/` not touched |
+
+## M3 — what changed
+
+### 1. The Manhattan leftovers are gone (deleted, not just switched off)
+
+| Deleted | Was |
+|---|---|
+| `js/boroughs.js` (3,290 lines) | the surrounding boroughs, skyline, Palisades, harbour islands, East River & GWB/Verrazzano bridges |
+| `js/landmarks.js` (1,070 lines) | the modelled Empire State, Chrysler, Grand Central, One WTC, Bryant Park… |
+| `js/subway-entrances.js`, `js/subway-geodata.js` | MTA subway stairs and the MTA dataset |
+| `js/nyc-geodata.js` (1.1 MB) | upstream Manhattan geography (coast, boroughs, parks, piers, bridges, landmarks) |
+| `tools/build-gubat-trees.mjs` | it only blanked `tree-geodata.js`; `tools/build-gubat.mjs` now writes it |
+| 9 materials in `tsl-materials.js` | `createFacadeBoxes`, `createChryslerCrownMaterial`, `createParkWallMaterial`, `createIronFenceMaterial`, `createParkLampGlobeMaterial`, `createParkLampPoolMaterial`, `createTunnelShadeMaterial`, `createTktsStepMaterial`, `createMarbleAshlarMaterial` — never placed |
+| `createBillboardMaterial` + its poster canvases | the Times Square billboards ("PHANTOM OF MANHATTAN", "NASDAQ / Wall St"…); the block that built them was gated on `GEO.plazas`, a key this geodata has never had |
+| `createSteamMaterial`, `createGodRayMaterial` | ConEd's orange-and-white steam stacks with their barricade rings and drifting cloud sprites, and the golden-hour canyon sun shafts over the tower canyons — Manhattan-only props whose tables were already empty |
+| `createSteamMaterial`/`createGodRayMaterial` callers, `getStreetGroundHeight`, `getBlockBounds`, `CUT_Z`, `fdrViaduct`, `BROADWAY_LINE`, `getBroadwayX`, `LIBERTY_STATUE_POS`, `BRONX_POLYGON`, `fromOldFrame` | dead functions, dead exports and an identity wrapper (called in 3 places, not 7) |
+
+Callers updated: `main.js` (no boroughs/landmarks stages, no `landmarkColliders`, culling roots renamed to `GubatCityGrid` / `GubatCityBlocks` / `GubatStreetDetails`), `controllers.js` and `street-details.js` (no `bryantParkLawn`, no subway), `street-props.js` (no `createSubwayEntranceParts`), `index.html` (preloads), `nyc-map.js` (dead `MODELLED_LANDMARKS`/`LABEL_ALIAS` dropped; every carried landmark is now outlined).
+
+### 1b. The interface reads as the town's own signage
+
+The HUD was upstream's NYC HUD (taxi yellow, NY DOT green street blades, an MTA transit bullet, Inter + Overpass, mph
+and feet). It is now **Gubat's own sign language**: one variable family, **Archivo** — condensed for the street blades
+(`font-stretch: 78%`), tabular figures for the readouts — replacing both Inter and Overpass everywhere, including the
+3D signage canvases (`gubat-landmarks.js`, `street-details.js`, `tsl-materials.js`, `controllers.js`; `js/main.js`
+awaits `document.fonts.load('800 40px Archivo')` before the first canvas is drawn, or the browser silently paints the
+fallback), the map labels (`nyc-map.js` `FONT`) and the map palette. **Street-sign blue** (`--sign #0b4ea2`) is the
+active state on every control; **fiesta-sun gold** (`--sun #ffc41c`) is the one live mark — the GPS route, the loader
+bar, the radar's north disc. The MTA bullet became a **street blade** (blue field, white keyline, condensed caps), the
+brand is `Gubat` + a `SORSOGON` blade (the upstream credit lives in `README.md`, `LICENSE` and the meta description — it
+left the HUD, where the map's own data credits are what belong), the cluster reads **km/h** and **metres**
+(`main.js`, and the controller labels: `On foot`, `Car`, `Cyclist`), the camera names lost their racing jargon
+(`Chase`, `Low angle`, `Cockpit`, `Auto-director`), and the search placeholder names Quezon, Luna, Boulevard and the
+market. The **data credits are on screen**, not only in the README: a quiet line under the minimap and one in the atlas
+legend carry "© OpenStreetMap contributors, ODbL · footprints Microsoft (CDLA) & Google (CC BY-4.0)" — the map on screen
+is a produced work from other people's data, so the notice travels with it. `css/style.css` opens with the token block for all of it: surfaces, ink, signage, the radius scale
+`--r-xs`..`--r-xl`, the depth scale `--z-canvas`..`--z-overlay`, and a gold `--focus` ring. Contrast was **measured** at
+midday over the brightest street — every text pair is WCAG AA or better, weakest 5.27:1 (the old `--text-3` at 0.44
+alpha failed it).
+
+Three real defects fell out of that pass. (1) The minimap card promised an action — cursor, lift and title — but had
+**no click and no keyboard access**: it now opens the atlas on click, Enter or Space, with `role="button"`. (2) The
+radar's compass disc and `[M]` chip sat **on top of street names**; both fade in on hover or focus, the names are
+collision-checked against them, and a name that the card would crop is not drawn at all (`clipBox` in
+`drawRoadLabels`, seeded with the two chips in the cached layer's own pixels). (3) The atlas opened at the whole-coast
+zoom, where nothing reads: it now opens **on the player at 0.6 px/m**, and the map's land, water, blocks and buildings
+were stepped apart so the town reads at that zoom. The atlas was painting Gubat's hinterland as open sea: the land ring closed inland at `x = −1500` while the streets run
+much further west. That was the visible half of a real hole in the world — **19% of the kerbside tree candidates (670 of
+3,446) stood outside the ring, over nothing, and Highway 59's ribbons ran out with them**. Root cause fixed rather than
+hidden: `tools/build-gubat.mjs`'s `WEST` closure now sits at **`x = −5,600`**, past the westernmost road and tree
+(−5,118), the geodata was regenerated (ring 266 pts, roads/blocks/water unchanged: 108 / 72 / 144), and **0 of the 3,446
+tree candidates are outside it**. `nyc-map.js` no longer needs the push-out-of-frame hack it carried for a day. And the compass needle was pointing 29° off true north: Gubat's grid bearing is `0`, which
+`(GEO.frame && GEO.frame.bearingDeg) || 29.02` read as "absent" — the fallback is 0 now.
+
+### 2. Streets read as streets
+
+- **Buildings are pulled off the roadway.** OSM footprints in the Philippines are routinely drawn over the street, so `js/buildings.js` now runs `fitBuildingsOffRoads()` on every surveyed building: any footprint that reaches the kerb shrinks about its own centre (using `roadClearance(x, z)` from `city-config.js`, an exact distance to the nearest roadway edge) until its whole outline clears the kerb line by 1.5 m. The test walks the **edges**, sampled every 3 m — a long wall can clear every corner and still lie across a lane between two of them, which is exactly what a house standing in a street looks like from above. Footprints drawn clean across a street shrink to nothing and are dropped (14 of 4,157 kept outlines end up between 0.27 and 0.5 m of a kerb; none is inside one). Everything downstream (quadtree reserves, colliders, classics/details) uses the fitted footprints. The count is logged at startup (`[buildings] N of M surveyed buildings clear of the streets`).
+- **The land is ground, not asphalt.** `createGroundMaterial()` (new in `tsl-materials.js`) paints the unbuilt land — rough grass, scrub, bare earth — mottled at three scales. Manhattan paved the whole island; Gubat is mostly fields.
+- **Every road is asphalt.** `city-grid.js` builds one flat asphalt ribbon per road in `city-config.js` `ROADS` (`roadRibbon()`, mitred at the bends, merged into one mesh), so a street is legible even where no sidewalk island was kept beside it. `road-paint.js` markings were raised to `HEIGHT = 0.026` to sit above the ribbons.
+- **The map draws every street**, not just the highways (`nyc-map.js` `L.roads`, plus `L.water` and the park).
+
+### 2b. The shore is a beach, not a quay
+
+Gubat Bay is a beachfront. The old Manhattan treatment — the land on a 2.3 m bulkhead above a sea 2.2 m below it — read as a walled pond. Now:
+
+- `waterLevel` is −0.85 (was −2.2), so the sea sits just below the shore.
+- The **seawall is gone**. In its place `city-grid.js` builds a band of sand along the whole coast: 35 m inland over the ground at +0.09, through the coastline at +0.02, and 8 m out under the water at −1.15. The land's edge *is* the sand's own slope.
+- `createSandMaterial(wetY, dryY)` (new in `tsl-materials.js`) darkens the sand towards the waterline (damp) and pales it up the beach, with a fine grain. The band is built from two quad strips between the coastline ring and rings offset inland/seaward along the shore normal (picked by a point-in-polygon test), and is double-sided (the ring's winding is not known).
+- The water body colour was moved off the silty estuary palette to a clearer tropical bay blue (`tsl-materials.js` `createWaterMaterial`); the ponds keep their olive brackish tint (the same shader's `pond` branch).
+
+### 3. Water and trees
+
+- `tools/build-gubat.mjs` now also emits **`water`** (144 bodies — the fishponds, ponds and the river) and **`js/tree-geodata.js`** (3,446 street-tree candidates sampled every 13 m along the named roads' kerb lines).
+- `city-grid.js` draws the water as flat water meshes on the deck, and the block raster now keeps water clear of the sidewalk slabs.
+- `tree-placements.js` snaps each candidate onto the block it fronts (rejecting the ones that don't land on a sidewalk), so the town grows real kerbside trees.
+- **Christ The King Park** is built (`city-grid.js` §5): granite apron, paving, a lawn with trees, lamps and a registered ground surface, so the player walks on it.
+
+### 3b. The props stand where Gubat is busy
+
+The street props kept Manhattan's **landmark coordinate tables**: ten food carts were asked for the Empire State corner,
+Bryant Park, Times Square, Duffy Square, Grand Central, the Chrysler corner, Rockefeller Center, Seagram Plaza and
+Flatiron Plaza, and the pedestrian system's `HOTSPOTS` was a 21-rectangle table of Manhattan crowds ("5th Ave is x=0,
+42nd St z=0"). In Gubat's frame those coordinates are arbitrary, so carts appeared wherever the search for a sidewalk
+happened to land and crowd density followed a Times Square that is not there. Both are now **Gubat's own places** — the
+public market, the transport terminal, the plaza by the parish church, the municipal hall, five school gates for the
+carts; the market, terminal, church/park, town hall, Quezon Street and the Luna–Manook crossing for the crowds — read
+straight off `js/gubat-anchors.js`. `findPropSite` still snaps each one onto a real sidewalk and rejects lots.
+
+### 4. Gubat signage and liveries
+
+Shop names (`tsl-materials.js` `STOREFRONTS`): sari-sari store, carinderia, panaderya, fish market, daing, copra, jeepney parts, internet cafe. Also: the taxi door decal and plate (`TAXI`, `LTFRB`, `PHILIPPINES`), the AI cars' number plates (Philippine `ABC 1234` format), the bus destination signs (Gubat–Sorsogon City, –Bulusan, –Prieto Diaz, –Barcelona, –Irosin, –Juban, –Casiguran, –Matnog), the food-cart menu (fishballs, kikiam), the weather billboard (31 °C), and the street-name signs (blue rather than New York green).
+
+## Buildings from satellite-derived footprints
+
+OpenStreetMap's Philippine buildings are sparse and rough — 3,596 in our box, many drawn straight across the roadway. Two
+machine-learned footprint sets cover the same box from satellite imagery, both redistributable with attribution:
+
+| Source | Licence | In our box |
+|---|---|---|
+| Microsoft Global ML Building Footprints (`microsof/IdMyPhBuildingFootprints` tile `33b_buildings.csv.gz`) | CDLA Permissive 2.0 | 6,833 ≥ 0.65 confidence, `confidence` + `area_in_meters` per row |
+| Google Open Buildings v3 (`philippines.geojsonl.zip`) | CC BY-4.0 or ODbL 1.0 | 2,954, geometry only (no confidence) |
+
+`tools/build-buildings-sat.mjs` streams either (or both) and writes the same NYB1 format `tools/build-osm.mjs` writes, so
+nothing in the runtime changed:
+
+```sh
+node tools/build-buildings-sat.mjs --source sources/33b_buildings.csv.gz --conf 0.75 \
+  --merge sources/philippines.geojsonl.zip
+```
+
+What it does: filters to the M1 bbox (padded 0.0015°), **keeps Microsoft detections at confidence ≥ 0.75** (the lower half
+is small/ambiguous structures — 3,413 dropped), drops footprints under 12 m² or over 20,000 m², snap-shapes them onto the
+0.5 m grid through `canonicalPolygons()` (the same validation the OSM path uses), then **merges Google's set, keeping only
+footprints more than 6 m from one already kept** (1,120 of Google's 2,954 were new; the two sets agree on the rest), and
+finally drops any footprint whose centre falls off the land ring (3, all in the bay). Result: **4,508 buildings, 32 KB
+gzip** (was 3,596 / 26.5 KB), median footprint 61 m², largest 2,543 m².
+
+Roof heights are not in either dataset: they follow the footprint size — 6 m under 45 m² (a shed or lean-to), 10 m under
+120 m² (a house), 13 m above it (a hall or school block). At load, `js/buildings.js` then pulls the **294 footprints that
+reach a roadway** back off the street with `fitBuildingsOffRoads()`, exactly as before — now walked along their edges
+rather than tested corner by corner, so none is left lying across a lane (a 3 m sample step, 1.5 m of ground kept clear;
+14 of the 4,157 kept outlines come within 0.5 m of a kerb, none inside one).
+
+The `sources/` folder holds the two downloads (~2 GB) and is **gitignored**: it is only needed to re-run the tool, and it
+must never be deployed. `tools/build-osm.mjs` still works and is the fallback if the satellite sets are not at hand.
+
+## The school kit and the town's public buildings
+
+`js/gubat-anchors.js` (plain data) + `js/gubat-landmarks.js` (geometry) build Gubat's public buildings from two sources:
+the nine school/college lots **OpenStreetMap outlines**, and **`ANCHORS`** — hand-placed landmarks Gelo confirmed and we
+cross-checked against OSM and Google's place data: the **parish church** at the park (his own coordinates), the
+**municipal hall** on Quezon Street, the **public market** on Manook Street, the **transport terminal**, a **barangay
+hall**, and the **schools and colleges OSM does not outline** (Naagtan ES, Eclectic Educational Center, Database
+Technology College, Children's Nook).
+
+A Philippine public building is a recognisable kit, and every lot gets it:
+
+- **Schools**: a row of classroom blocks with **real facades** — `createCivicWallMaterial()` in `tsl-materials.js` keys
+  windows, a trim band per floor and a painted plinth on world position and the face normal, so a plain box reads as a
+  whitewashed school building instead of a blank slab. Each block is varied (length, depth, one or two storeys) so a
+  campus isn't a row of identical boxes, and gets a **covered walkway** — a flat roof on square columns — along the yard
+  side; a **covered court** (steel roof on columns over a slab, low parapet walls); a gate on the side nearest a street
+  (picked with `roadClearance`) with the painted **name board**; a **flagpole**; a **low frontage fence** flanking the
+  gate with short returns (not a wall round the whole lot); and yard trees.
+- **Church**: a nave under a tiled gable roof, a transept, a facade with a door and a rose window, and a **belfry** under
+  a pyramidal cap with a cross above it, with the **convento** beside it behind a covered walkway and a churchyard wall.
+- **Municipal hall**: two storeys, a colonnade, a stepped entrance and the flag in front.
+- **Public market**: one steel roof on columns over a slab, stall counters in rows, a low wall to the street.
+- **Transport terminal**: a shed on columns with marked bays and a small office.
+- **Barangay hall**: two storeys with a covered porch and a flagpole.
+
+Everything is placed from a lot box, so it follows the data if the outlines change. The lot is **fitted to the land the
+site actually stands on**: `lotOnBlock()` in `js/gubat-landmarks.js` proves a box (every 3 m of its perimeter, plus a
+coarse interior grid) is on one curb island and at least **2 m clear of every kerb**, with **2 m more of overhang** for
+the eaves, roofs and gate rails that overshoot a lot a little. An island's bounding box is not enough on its own — a
+diagonal or notched island's bbox covers roadway it does not own, which is how a white roof ended up lying across a
+street — so the box **shrinks until it passes**, trying placements from the site outwards, so it shrinks in place before
+it moves (12 m, then 30, then 60). Most of the town's schools and the high school campus fall *outside* the generated
+islands, so a second pass fits them to the kerbs around the site instead. The high school's 170 × 190 m lot lands at
+about 58 × 65 m, the market's 58 × 40 at 46 × 32. `KIT_LOTS` is filled **as the kit is built** — a tight box around each
+piece of 30 m² or more — and `js/buildings.js` reserves exactly those, so the (dense) satellite footprint set can't sit
+inside a classroom but the town's houses stay put: reserving *whole lot boxes* instead emptied 163,000 m² of a town whose
+entire block cover is 600,000 m², which left a few white buildings standing in bald patches (**57** buildings are kept
+out of the 99 pieces now). Small lots (Children's Nook 29 × 24, Eclectic Educational Center 42 × 34) get a compact
+layout — one short row of classrooms, no covered court — rather than a court crammed into a 36 m yard. The roofs are a
+muted grey (`0x767e83`) and the open halls carry parapet walls, because a bright roof over bare columns reads as a
+floating white plane from the air. The civic buildings **size themselves from the lot they were given** (the hall's mass
+sits back from the street to leave room for its colonnade and steps; the market, terminal and court shrink their roofs
+with it), so a small island cannot push a wing over the kerb. The group is batched by material in
+`buildGubatLandmarks`; without that the kit's six hundred meshes cost 15 fps. The anchors are appended to
+`NYC_LANDMARKS`, so the map, the search box and the location label name them, and `cameras.js` gained **Gubat National
+High School**, **Parish Church & the Park** and **Town Centre** presets.
+
+**The high school** is a special case: OSM's outline puts its classrooms 92 m north of where they really are, so
+`LOT_OVERRIDE` uses a 170 × 190 m lot at the town's own pin (−471, 356) for the classrooms, and the school's
+**multi-purpose court** is placed separately on Dote Lane (−166, 350), as Gelo described.
+
+## Gubat's own names
+
+- **The Boulevard**: OSM leaves the seafront road through the poblacion unnamed (way 1039254000). Gelo confirmed it is the
+  Boulevard, so `tools/build-gubat.mjs` carries a one-line `NAME_OVERRIDE` for it — the map and the location label now
+  say "Boulevard". (`Roxas St` appears in Google's addresses but nowhere in OSM; it still needs Gelo to point at it.)
+- **The shops**: `STOREFRONTS` in `tsl-materials.js` now carries the town's real businesses — Gubat Public Market, TGP
+  Generics, Southstar Drug, Farmacia Glordan, Gubat Ramyeon, BicolBite Restobar, Gubat Timitim, Taran Palabok, Ambria's
+  Cafe, Greenhouse Restobar, Saiko Donburi, Inasal ni Juan, Mi Familia Cafe, JJC Sari-Sari, Gubat Lucky Marketing,
+  Cebuana Pawnshop — instead of the generic set.
+
+## Do OSM's streets match the imagery? (the road diff)
+
+`tools/qa-road-diff.mjs` compares our roads with the **Microsoft ML Road Detections** (mined from Bing imagery, ODbL —
+the same licence as OSM): 11.3 M rows → 1.05 M PHL → 241 in our box → **240 roads / 36.3 km**, streamed out of the 697 MB
+region zip in ~12 s.
+
+| Distance from a mined road to our nearest | Samples |
+|---|---|
+| under 10 m | 3,132 |
+| 10–20 m | 45 |
+| 20–40 m | 84 |
+| 40–80 m | 94 |
+| 80 m and beyond | 62 |
+
+**92% of the imagery-derived road length sits within 10 m of our network** — so the streets are right, and the "broken
+streets" of M2 was a rendering problem (fixed by the ground/ribbon pass and the map's all-streets layer), not missing
+data. What disagrees is **17 stretches, 1.92 km**, and the cluster list puts almost all of it *outside the poblacion*:
+the dikes and tracks across the fishponds north-east of town (near Gubat–Prieto Diaz Road) and the fields west of it. A
+handful of short in-town lanes remain near Padrique/Burgos, Saint Paul/Matthew and Panganiban — worth a resident's eye.
+The gaps are drawn in magenta on the QA overlay (`qa/road-gaps-world.json`).
+
+## Google reference pass (satellite overlay + Places)
+
+Two tools use the **Maps Demo Key** (no billing; 100 calls a day per supported API) — both write into the workspace
+`private/gubat-refs/`, never the repo, because they carry the key and Google's content:
+
+- **`tools/qa-google-sat.mjs`** → `google-sat.html`: Google's **satellite** with our geometry drawn on top (roads, blocks,
+  water, landmarks, all 4,508 building footprints, the imagery-vs-us road gaps) and per-layer toggles. Served from the
+  workspace root (`python3 -m http.server 8901` → `http://localhost:8901/private/gubat-refs/google-sat.html`). Verified
+  headless: the map initialises, all 4,861 features load, no console errors — and at zoom 16 our red roads and white
+  footprints sit on the satellite's streets and roofs.
+- **`tools/qa-places.mjs`** → `places.json`: ~24 keyword queries (Text Search, New) for the town's real places, mapped
+  into our world frame. Around 40 came back.
+
+What the Places sweep confirms and what it adds:
+
+| | |
+|---|---|
+| **Our landmarks check out** | every one of the twelve sits within 9–92 m of its Google counterpart, and the names match (Cemetery ↔ "Gubat Catholic Cemetery", the college ↔ "SLMCS"). |
+| **Our street names are confirmed** | Google's addresses name Quezon, Luna (and Luna-Candol), Calderon, Bonifacio, Burgos, Diaz, Dote Ln, Herrera, Mabini, Manook, Padrique, Panganiban, Zulueta, plus Gubat–Casiguran Road, Gubat–Barcelona Road, JCT. Gubat–Pto. Diaz Road, Maharlika Highway, National Road — all names we carry. **Two we do not have: "Roxas St" and "Boulevard"** (the latter from a restobar on the seafront). |
+| **Anchors we lack** | **Gubat Public Market** (−175, −137) and its annex on Zulueta St; **Municipality of Gubat** — the municipal hall — on Quezon St (−131, 281); the transport terminals (DLTB −216, −68; Pamana −256, 56; Transport Co-op −142, 118); barangay halls (Panganiban, Cota Na Daco, Luna-Candol, Cabiguhan, Beriran); nine pharmacies (TGP Generics, Southstar, Farmacia Glordan…); more schools (Jupi NHS / Naagtan ES −163, −111; Eclectic Educational Center 14, −274; Database Technology College −122, −460; Children's Nook −214, −603). |
+| **One to check with Gelo** | Gubat National High School: our OSM polygon centres on (−470, 448), Google's pin is (−471, 356) — 92 m south — and Google also lists the school's **multi-purpose court** at (−166, 350), 300 m east of both. The campus looks two-part, so our single OSM outline (and the kit built from it) may sit wrong. |
+
+No town-centre **parish church** appears in Google's Places either (only Christ Centered Church and Ariman Catholic
+Church), so the church still needs Gelo's local knowledge or a photo.
+
+## QA — the OSM overlay sheet
+
+`qa/osm-overlay.png` (and `qa/README.md`) puts **our** roads, blocks, water and landmarks — and the **raw OSM building footprints** — on top of the **real** OpenStreetMap raster for the town, so a resident can check the port against the place. Regenerate with:
+
+```sh
+node tools/qa-osm-overlay.mjs            # zoom 16, the town box
+node tools/qa-osm-overlay.mjs 17 -350 -1780 500 -1050   # zoom, then minX minZ maxX maxZ
+```
+
+Every road vertex was checked against the OSM ways: **0 of 816 are more than 10 m off the source line**, so a street that looks missing or displaced is missing from the OSM data, not invented by the generator.
+
+## The reference pass (street-level imagery)
+
+`tools/ref-streetview.mjs` builds a probe list from our own data — the 12 landmarks (schools, hospital, college, park, cemeteries), the 9 teleport spots, every named street in town every 250 m, and the shore — and fetches a street-level image for each, so the port can be corrected against what is really there. Google Street View needs Billing enabled on the Cloud project (`streetview/metadata` first, then a 640×640 image); Mapillary is the free equivalent (client token, radius search). Keys are read from `~/.config/gubat-interactive-map-proj/` (the legacy `slop-gubat/` folder is still read) or the environment and **never** enter this repo. **Neither source currently covers Gubat** — Mapillary has no street-level imagery of the town, and Street View Static is not in the demo key's supported APIs — so the pass needs Billing on the key or Gelo's own photographs; the images land in `../../private/gubat-refs/` with a manifest (probe, world x/z, lat/lon, heading, capture date). Nothing from this pass ships.
+
+## M2 — the geography (summary)
+
+`tools/build-gubat.mjs` reads `tools/data/gubat-osm-m2.json` → `js/gubat-geodata.js`: the coast chained south→north and closed inland at `x = −5600` (266 pt land ring, every M1 building and water body verified inside), 108 road polylines (30 named, 78 unnamed lanes), a 253-node/331-link road graph split at shared OSM nodes, 72 curb islands. `city-config.js` and `city-grid.js` were rewritten for Gubat; `boroughs`/`landmarks`/steam/god-rays/spawn/cameras/map labels/lighting bearing all moved to Gubat.
+
+## Verified
+
+Headless Chromium (Playwright) boots to a rendered frame with **no page errors and no failed requests** at 60 fps: all init stages complete, AI traffic on the Gubat graph, pedestrians on the new sidewalks, road markings, kerbside trees, the fishponds, the park, the map, and all 9 teleports in all 4 modes.
+
+## Known leftovers (M4 or later)
+
+- `street-details.js` still carries the **Central Park** tree sections (the Mall rows, and the B4 woodland scatter keyed to "the Ramble between the Lake & the 79th St transverse" and "North Woods north of 102nd St"). They are gated on `cpClear`, which Gubat's inverted `CENTRAL_PARK_BOUNDS` leaves empty, so they never run — dead code, ~120 lines, safe to cut with the same care as the steam stacks.
+- `js/city-config.js` still exports the Manhattan-named, empty stubs (`NJ_SHORELINE_POLYGON`, `BROOKLYN_POLYGONS`, `AVENUES`, `STREETS`…) that `nyc-map.js`, `road-network.js`, `street-details.js` and `buildings.js` loop over. Nothing is drawn or built from them, but cutting them means editing those four loops, so they stay until there is a reason to touch them.
+- `js/gubat-geodata.js` calls the Gubat land ring **`manhattan`**, and `city-config.js` re-exports it as `MANHATTAN_COASTLINE` (and Gubat's landmarks as `NYC_LANDMARKS`). Generated key, so renaming it means regenerating the geodata and its readers together.
+- The pedestrian and traffic **audio** is still New York-shaped (the engine voices, horns and subway-rumble beds came with upstream); the models' silhouettes are next (below).
+- **Found and fixed** in the same pass: the compass needle pointed 29° off true north; the map drew the land west of `x = −5600` as open sea; the generated building header repeated its own line; `index.html` never preloaded `js/gubat-anchors.js`, a static import.
+- The bus and helicopter liveries are still New York art (procedural shapes; only their text was localised). A jeepney/tricycle would need new models.
+- The suite is **green: 244 pass, 0 fail** (`node --test tests/*.test.cjs tests/*.test.mjs tests/tools/*.test.mjs`). Two stub maps were still naming the deleted `nyc-geodata.js` (58 tests), the controller harness lacked `TELEPORT_LOCATIONS` (46), and four suites pinned Manhattan data — `building-geodata.test.cjs` (37,353 buildings, Empire State coords), `teleports.test.cjs` (Manhattan, One WTC on Vesey St), `tree-geodata.test.cjs` (a gzip sidecar that no longer exists) — now pin **Gubat's**: 4,508 footprints, heights only 6/10/13 m, 0 courtyards, every footprint inside the land ring and the four resident-confirmed anchors surrounded by the town; the teleport table lands on real Gubat streets and the Aguinaldo Street arrival stands on Aguinaldo Street by its school; the tree candidates are the inline `Float32Array`, 0.1 m quantized, all inside the ring. `tests/tools/geodata.test.mjs` was **deleted**: it ran the frozen Manhattan pipeline (`build-geodata.mjs` → `js/nyc-geodata.js`), which no longer produces anything this repo uses.
+- Streets far from the town centre have no sidewalk blocks (the block cap is 260 m), so they have road, kerbside trees and nothing else.
+- `tools/build-geodata.mjs`, `tools/geo-*.mjs` and the Manhattan data files stay as the porting reference (and `geo-base.mjs` is a live dependency of `build-gubat.mjs`).
