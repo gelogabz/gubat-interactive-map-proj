@@ -1,4 +1,4 @@
-import { blockAt } from './city-config.js';
+import { blockAt, onSidewalkBand } from './city-config.js';
 import { createPedestrianRoutes } from './pedestrian-routes.js';
 import { PersonCrowd, PersonRig, PRONE_RISE, SUPINE_RISE, RISE_BLEND } from './pedestrians.js';
 import { Ragdoll, RAGDOLL_POINTS, moverLocal } from './ragdoll.js';
@@ -1047,7 +1047,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
   // The world a ragdoll lands in (traffic.js passes the game's: the ground's height, and the buildings & street
   // furniture to bounce off), by default just the curb islands
   let world = {
-    ground: (x, z) => (blockAt(x, z) ? SIDEWALK_Y : 0),
+    ground: (x, z) => (onSidewalkBand(x, z) ? SIDEWALK_Y : 0),
     colliders: null,
     contact: () => false
   };

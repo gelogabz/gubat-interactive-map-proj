@@ -5,6 +5,7 @@ import {
   getIslandBoundsAtZ,
   isTypingInField,
   blockAt,
+  onSidewalkBand,
   streetZ,
   TELEPORT_LOCATIONS
 } from './city-config.js';
@@ -870,10 +871,11 @@ class ThirdPersonControllerManager {
     };
   }
 
-  // On a raised curb island (city-config.js BLOCKS: the real blocks, malls & plazas), not in a park
+  // On a block's raised sidewalk band (city-config.js onSidewalkBand), not in a park
   isPointOnSidewalk(x, z) {
+    if (!onSidewalkBand(x, z)) return false;
     const b = blockAt(x, z);
-    return !!b && !(b.park > 0.6 && !b.median);
+    return !b || !(b.park > 0.6 && !b.median);
   }
 
   getGroundHeight(x, z, mode = 'person') {

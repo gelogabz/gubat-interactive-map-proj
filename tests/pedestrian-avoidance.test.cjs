@@ -11,7 +11,7 @@ function sidewalk({ room = 1.3, player = { active: false } } = {}) {
   const { createPedestrianSystem } = loadModule(readFileSync(join(__dirname, '../js/pedestrian-system.js'), 'utf8'), {
     imports: {
       './random.js': random,
-      './city-config.js': { blockAt: () => null },
+      './city-config.js': { blockAt: () => null, onSidewalkBand: () => false },
       './pedestrian-routes.js': {
         createPedestrianRoutes: () => ({ next: () => null, share: () => 1, canDodge: (p, offset) => Math.abs(offset) <= room })
       },

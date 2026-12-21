@@ -63,6 +63,7 @@ import {
 import {
   CENTRAL_PARK_BOUNDS,
   ISLAND_BOUNDS,
+  SIDEWALK_WIDTH,
   getIslandBoundsAtZ,
   NJ_SHORELINE_POLYGON,
   LONG_ISLAND_POLYGONS,
@@ -2256,48 +2257,78 @@ function createSidewalkMaterial() {
     roughness: 0.88
   });
 
-  const cConcreteA = color(0xa7a197);
-  const cConcreteB = color(0x8e887e);
+  const cConcreteA = color(0xb6b0a3);
+  const cConcreteB = color(0x969083);
+  const cPaverDark = color(0x8a3d27);
+  const cPaverBase = color(0xb2522f);
+  const cPaverLight = color(0xc76c42);
+  const cJoint = color(0x3d322c);
   const cGumOld = color(0x77756f);
   const cGumNew = color(0x34332f);
 
-  // Damp patches & pools on the flags, shared by every channel below (own field; drains better than the roadway)
+  // Damp patches & pools on the paving, shared by every channel below (own field; drains better than the roadway)
   const swField = noise2D(vec2(positionWorld.x.mul(0.14).add(7.4), positionWorld.z.mul(0.14).sub(13.1))).mul(0.65)
     .add(noise2D(vec2(positionWorld.x.mul(0.38), positionWorld.z.mul(0.38))).mul(0.35));
   const swWet = roadWetMasks(swField, 0.06);
   const swPuddle = swWet.y.mul(smoothstep(0.5, 0.9, normalWorldGeometry.y));
   const swFresnel = pow(float(1.0).sub(clamp(normalize(cameraPosition.sub(positionWorld)).y, 0.0, 1.0)), 5.0).mul(0.98).add(0.02);
   const pixelSize = length(fwidth(positionWorld.xz));
+  const topFace = smoothstep(0.5, 0.85, normalWorldGeometry.y);
 
-  // 5 ft (1.524 m) flags poured in place: the flag, where in it (-0.5 .. 0.5) and how far to its tooled joints (m)
-  const FLAG = 1.524;
-  const wxz = positionWorld.xz;
-  const flagCoord = wxz.div(FLAG);
-  const flagId = floor(flagCoord);
-  const flagHash = hash2D(flagId);
-  const flagLocal = fract(flagCoord).sub(0.5);
-  const edgeDist = float(0.5).sub(max(abs(flagLocal.x), abs(flagLocal.y))).mul(FLAG);
-  // One flag in seven is a newer, paler replacement that hasn't collected the grime & gum of its neighbours yet
-  const replaced = step(0.86, flagHash);
-  // 6 mm tooled joints filled with dirt, the grime that collects either side of them and the smooth trowelled margin the
-  // jointing tool leaves beyond that (filter-width anti-aliased: each settles to its mean once below a pixel)
-  const gridBand = (halfWidth) => max(gridLine(positionWorld.x, FLAG, halfWidth), gridLine(positionWorld.z, FLAG, halfWidth));
-  const joints = gridBand(0.003);
-  const jointGrime = gridBand(0.018);
-  const tooledBand = gridBand(0.045).sub(jointGrime).max(0.0);
+  // The band's own coordinates (city-grid.js createSidewalkBandGeometry): u runs from the kerb line out to the back
+  // of the walk in metres, v along the kerb. A pale concrete border runs down each edge and a concrete cross band
+  // divides the red interlocking pavers into 4.5 m panels, like the town's own walks.
+  const uvCoord = uv();
+  const uKerb = uvCoord.x;
+  const vAlong = uvCoord.y;
+  const BORDER = 0.42;
+  const PANEL = 4.5;
+  const CROSS = 0.32;
+  const PAVER_U0 = 0.25 + BORDER;
+  const PAVER_U1 = SIDEWALK_WIDTH - BORDER;
+  const aa = max(pixelSize, 0.002);
+  const borderMask = max(
+    smoothstep(float(PAVER_U0).add(aa), float(PAVER_U0).sub(aa), uKerb),
+    smoothstep(float(PAVER_U1).sub(aa), float(PAVER_U1).add(aa), uKerb)
+  );
+  const panelT = fract(vAlong.div(PANEL));
+  const crossDist = min(panelT, float(1.0).sub(panelT)).mul(PANEL);
+  const crossBand = float(1.0).sub(smoothstep(float(CROSS * 0.5).sub(aa), float(CROSS * 0.5).add(aa), crossDist));
+  const concreteMask = clamp(max(borderMask, crossBand), 0.0, 1.0);
+
+  // Terracotta pavers: 0.1 m x 0.2 m blocks laid in running bond across the band, each with its own fired tone
+  const BW = 0.1, BL = 0.2;
+  const rowCoord = uKerb.sub(PAVER_U0).div(BW);
+  const row = floor(rowCoord);
+  const colCoord = vAlong.div(BL).add(row.mul(0.5));
+  const col = floor(colCoord);
+  const fu = fract(rowCoord);
+  const fv = fract(colCoord);
+  const brickId = vec2(row, col);
+  const brickHash = hash2D(brickId);
+  const brickTone = hash2D(brickId.add(vec2(37.1, 11.7)));
+  const du = min(fu, float(1.0).sub(fu)).mul(BW);
+  const dv = min(fv, float(1.0).sub(fv)).mul(BL);
+  const jointDist = min(du, dv);
+  const jointHalf = 0.0022;
+  const joints = float(1.0).sub(smoothstep(float(jointHalf).sub(aa), float(jointHalf).add(aa), jointDist));
+  // Concrete control joints along the banding every 1.5 m
+  const concreteJoint = max(gridLine(uKerb, 1.5, 0.0025), gridLine(vAlong, 1.5, 0.0025));
+  // Joints and paver edges blur away once they are under a pixel
+  const fineFade = smoothstep(0.045, 0.012, pixelSize);
+  const jointMask = joints.mul(fineFade);
+  const edgeWear = smoothstep(0.004, 0.03, jointDist);
 
   // Flattened chewing gum: a dark fresh blob here and there, grey ghosts of older ones, thickest on busy stretches.
-  // Only traced where blobs can show, and only the cells that have one
   const gumCell = 0.32;
-  const gumCoord = wxz.div(gumCell);
+  const gumCoord = positionWorld.xz.div(gumCell);
   const gumId = floor(gumCoord);
   const gum = Fn(() => {
     const px = float(pixelSize).toVar();
-    const notReplaced = float(1.0).sub(replaced.mul(0.8)).toVar();
     const coord = vec2(gumCoord).toVar();
     const id = vec2(gumId).toVar();
     return fadedDetail(px.lessThan(0.04), 0.0, () => {
-      const gumDensity = smoothstep(0.3, 0.8, noise2D(wxz.mul(0.07).add(5.3))).mul(0.4).add(0.12).mul(notReplaced);
+      const gumDensity = smoothstep(0.3, 0.8, noise2D(positionWorld.xz.mul(0.07).add(5.3))).mul(0.4).add(0.12);
       return fadedDetail(hash2D(id.add(vec2(7.7, 3.3))).greaterThanEqual(float(1.0).sub(gumDensity)), 0.0, () => {
         const gumCentre = vec2(hash2D(id.add(vec2(11.3, 2.9))), hash2D(id.add(vec2(23.9, 17.4)))).mul(0.6).add(0.2);
         const gumRadius = hash2D(id.add(vec2(4.1, 31.7))).mul(0.011).add(0.006);
@@ -2310,14 +2341,6 @@ function createSidewalkMaterial() {
   })();
   const gumAge = hash2D(gumId.add(vec2(19.1, 0.7)));
 
-  // Hairline settlement cracks across about one flag in eight, wandering a little
-  const crackAngle = hash2D(flagId.add(vec2(5.5, 1.3))).mul(Math.PI);
-  const crackOffset = hash2D(flagId.add(vec2(8.8, 6.2))).sub(0.5).mul(0.6);
-  const crackWander = noise2D(wxz.mul(7.0)).sub(0.5).mul(0.02).add(noise2D(wxz.mul(1.7).add(3.7)).sub(0.5).mul(0.07));
-  const crackDist = dot(flagLocal, vec2(cos(crackAngle), sin(crackAngle))).sub(crackOffset).mul(FLAG).add(crackWander);
-  const hasCrack = step(0.875, hash2D(flagId.add(vec2(41.7, 9.2)))).mul(float(1.0).sub(replaced));
-  const crack = lineAA(crackDist, 0.0012).mul(hasCrack).mul(smoothstep(0.004, 0.02, edgeDist));
-
   mat.aoNode = canyonSkyAONode();
 
   mat.colorNode = Fn(() => {
@@ -2327,39 +2350,48 @@ function createSidewalkMaterial() {
     const camDist = length(positionWorld.sub(cameraPosition)).toVar();
     const detail = smoothstep(190.0, 16.0, camDist).toVar();
 
-    // Pour-to-pour tone, broad traffic-worn & weathered stains, and fine exposed aggregate
+    // ---- concrete banding: poured in place, weathered, with fine aggregate
     const tone = noise2D(vec2(wx.mul(0.48), wz.mul(0.48)));
     const stainField = noise2D(vec2(wx.mul(0.8), wz.mul(0.8)).add(17.0)).mul(0.65).add(noise2D(vec2(wx.mul(2.6), wz.mul(2.6))).mul(0.35));
-    const stain = smoothstep(0.52, 0.86, stainField).mul(mix(float(0.24), float(0.08), replaced));
+    const stain = smoothstep(0.52, 0.86, stainField).mul(0.26);
     const grit = fadedDetail(px.lessThan(0.07).and(camDist.lessThan(190.0)), 0.0, () =>
       noise2D(vec2(wx.mul(14.0), wz.mul(14.0))).sub(0.5).mul(0.07).mul(detail).mul(smoothstep(0.07, 0.02, px)));
-    // Cloudy trowel & curing mottling a hand or two across
     const mottle = fadedDetail(px.lessThan(0.15), 0.0, () =>
       noise2D(vec2(wx.mul(3.1), wz.mul(3.1)).add(41.0)).mul(0.6).add(noise2D(vec2(wx.mul(7.3), wz.mul(7.3))).mul(0.4))
         .sub(0.5).mul(0.12).mul(smoothstep(0.15, 0.05, px)));
-    const aggregate = fadedDetail(px.lessThan(0.02), 0.0, () =>
-      noise2D(vec2(wx.mul(55.0), wz.mul(55.0))).sub(0.5).mul(0.08).mul(smoothstep(0.02, 0.006, px)));
-
-    const flagTone = flagHash.sub(0.5).mul(0.2).add(1.0).mul(mix(float(1.0), float(1.1), replaced));
     const concrete = mix(cConcreteB, cConcreteA, tone)
-      .mul(flagTone)
       .mul(float(1.0).sub(stain))
       .mul(mottle.add(1.0))
-      .add(grit.add(aggregate).mul(0.6))
-      .mul(tooledBand.mul(0.06).add(1.0))
-      .mul(float(1.0).sub(jointGrime.mul(0.18)));
+      .add(grit.mul(0.6))
+      .mul(float(1.0).sub(concreteJoint.mul(0.4).mul(detail)));
 
-    const withGum = mix(concrete, mix(cGumNew, cGumOld, gumAge), gum.mul(mix(float(0.9), float(0.45), gumAge)));
-    const withJoints = withGum.mul(float(1.0).sub(joints.mul(0.55).mul(detail))).mul(float(1.0).sub(crack.mul(0.45)));
+    // ---- terracotta pavers: fired tone per brick, sun-bleaching, dirt in the joints & along the kerb
+    const brickBase = mix(mix(cPaverDark, cPaverBase, brickTone), cPaverLight, smoothstep(0.78, 0.98, brickHash).mul(0.6));
+    const bleach = noise2D(vec2(wx.mul(0.55), wz.mul(0.55)).add(9.0)).sub(0.5).mul(0.22);
+    const grime = smoothstep(0.55, 0.9, noise2D(vec2(wx.mul(1.3), wz.mul(1.3)).add(23.0))).mul(0.2);
+    const kerbDirt = smoothstep(0.75, 0.28, uKerb).mul(0.18);
+    const paver = brickBase
+      .mul(mix(float(0.86), float(1.1), brickHash))
+      .mul(float(1.0).add(bleach))
+      .mul(float(1.0).sub(grime.add(kerbDirt)))
+      .mul(mix(float(0.78), float(1.0), edgeWear))
+      .add(grit.mul(0.35));
 
-    // Post-rain damp patches, pools & the overall wet film darken the flags
-    return withJoints
+    // Side faces (the 4 cm lip and the drop to the lot) are concrete, never pavers
+    const surface = mix(paver, concrete, max(concreteMask, float(1.0).sub(topFace)));
+    const withJoints = mix(surface, cJoint, max(jointMask.mul(float(1.0).sub(concreteMask)), concreteJoint.mul(concreteMask).mul(0.35)));
+    const withGum = mix(withJoints, mix(cGumNew, cGumOld, gumAge), gum.mul(mix(float(0.9), float(0.45), gumAge)));
+
+    // Post-rain damp patches, pools & the overall wet film darken the paving
+    return withGum
       .mul(mix(float(1.0), float(0.72), max(swWet.x, swPuddle)))
       .mul(mix(float(1.0), float(0.8), swWet.z));
   })();
 
   mat.roughnessNode = Fn(() => {
-    const dry = float(0.9).sub(flagHash.mul(0.06)).sub(tooledBand.mul(0.1)).sub(gum.mul(0.25));
+    const paverRough = float(0.86).sub(brickTone.mul(0.08));
+    const surfaceRough = mix(paverRough, float(0.9), concreteMask);
+    const dry = surfaceRough.sub(jointMask.mul(0.1)).sub(gum.mul(0.25));
     const wetRough = mix(dry, float(0.55), max(swWet.z, swWet.x.mul(0.7)));
     return mix(wetRough, float(0.2), swPuddle);
   })();
@@ -2367,27 +2399,22 @@ function createSidewalkMaterial() {
   // Water's Fresnel (F0 = 0.02) on pools & the wet film, as for the roadway
   mat.metalnessNode = clamp(swFresnel.mul(1.6), 0.0, 0.85).mul(max(swPuddle, swWet.z.mul(0.3)));
 
-  // 6 mm tooled joint grooves with rounded edges, flags heaved a little out of true by tree roots & frost, hairline
-  // cracks, gum blobs and concrete grain via bumpNormal. Edges ramp over >= 2 px so nothing sparkles along the joints.
+  // Paver joints, a slight per-brick settle, concrete grain & gum via bumpNormal; the relief fades with distance and
+  // vanishes under standing water.
   mat.normalNode = Fn(() => {
     const wx = positionWorld.x;
     const wz = positionWorld.z;
     const px = float(pixelSize).toVar();
     const camDist = length(positionWorld.sub(cameraPosition)).toVar();
     const detail = smoothstep(140.0, 14.0, camDist);
-    const rampPx = px.mul(2.0);
-
-    const groove = float(1.0).sub(smoothstep(0.003, max(float(0.012), rampPx), edgeDist)).mul(0.006).mul(smoothstep(0.02, 0.006, px));
-    const tiltAngle = hash2D(flagId.add(vec2(2.3, 13.1))).mul(Math.PI * 2.0);
-    const tiltSlope = hash2D(flagId.add(vec2(29.3, 3.7))).mul(0.012).mul(float(1.0).sub(replaced));
-    const tilt = dot(flagLocal, vec2(cos(tiltAngle), sin(tiltAngle))).mul(FLAG).mul(tiltSlope)
-      .mul(smoothstep(0.0, max(float(0.06), px.mul(3.0)), edgeDist));
-    // The whole relief fades out with distance, so its grain is skipped beyond that
-    const grain = fadedDetail(camDist.lessThan(140.0), 0.0, () => noise2D(vec2(wx.mul(4.5), wz.mul(4.5))).sub(0.5).mul(0.003));
+    const groove = jointMask.mul(0.0045).add(concreteJoint.mul(concreteMask).mul(0.0012));
+    const brickTilt = brickHash.sub(0.5).mul(0.0016).mul(float(1.0).sub(concreteMask));
+    const grain = fadedDetail(camDist.lessThan(140.0), 0.0, () =>
+      noise2D(vec2(wx.mul(4.5), wz.mul(4.5))).sub(0.5).mul(0.003));
     const pores = fadedDetail(px.lessThan(0.012), 0.0, () =>
       noise2D(vec2(wx.mul(38.0), wz.mul(38.0))).sub(0.5).mul(0.0008).mul(smoothstep(0.012, 0.004, px)));
-    const height = grain.add(pores).add(tilt).sub(groove).sub(crack.mul(0.0015)).add(gum.mul(0.0008))
-      .mul(detail).mul(float(1.0).sub(swPuddle));
+    const height = grain.add(pores).add(brickTilt).sub(groove).add(gum.mul(0.0008))
+      .mul(detail).mul(topFace).mul(float(1.0).sub(swPuddle));
     return bumpNormal(height);
   })();
 

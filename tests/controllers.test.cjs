@@ -28,6 +28,7 @@ function keyboardHarness(nyc = {}) {
     TELEPORT_LOCATIONS: { empire: { x: 0, z: 0, heading: 0 } },
     streetZ: () => 0,
     isTypingInField: (event) => ['INPUT', 'SELECT'].includes(event.target?.tagName),
+    onSidewalkBand: () => false,
     ...nyc
   };
   const { ThirdPersonControllerManager } = loadModule(source, {
@@ -700,7 +701,8 @@ test('walk mode keeps curb step-offs grounded while real jumps arc and pin the c
   const { controller } = keyboardHarness({
     ISLAND_BOUNDS: { minX: -1000, maxX: 1000, minZ: -1000, maxZ: 1000, sidewalkHeight: 0.22 },
     CENTRAL_PARK_BOUNDS: { minX: 9999, maxX: 9999, minZ: 9999, maxZ: 9999 },
-    blockAt: (_x, z) => (z < 0 ? {} : null)
+    blockAt: (_x, z) => (z < 0 ? {} : null),
+    onSidewalkBand: (_x, z) => z < 0
   });
   const shadow = {
     position: { y: 0.02 },

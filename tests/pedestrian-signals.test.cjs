@@ -11,7 +11,7 @@ function crossing() {
   const { createPedestrianSystem } = loadModule(readFileSync(join(__dirname, '../js/pedestrian-system.js'), 'utf8'), {
     imports: {
       './random.js': random,
-      './city-config.js': { blockAt: () => null },
+      './city-config.js': { blockAt: () => null, onSidewalkBand: () => false },
       './pedestrian-routes.js': { createPedestrianRoutes: () => ({ next: () => null }) },
       './ragdoll.js': { Ragdoll: class {}, RAGDOLL_POINTS: {}, moverLocal: () => {} },
       './pedestrians.js': {

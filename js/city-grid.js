@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { ISLAND_BOUNDS, MANHATTAN_COASTLINE, BLOCKS, ROADS, roadClearance } from './city-config.js';
+import { ISLAND_BOUNDS, MANHATTAN_COASTLINE, BLOCKS, ROADS, roadClearance, SIDEWALK_WIDTH } from './city-config.js';
 import {
   createRoadSurfaceMaterial,
   createSidewalkMaterial,
@@ -47,8 +47,7 @@ function createWorldXZShape(pts) {
   return shape;
 }
 
-function createExtrudedPolygonMesh(pts, bottomY, height, material, receiveShadow = true, castShadow = false) {
-  const shape = createWorldXZShape(pts);
+function extrudeShape(shape, bottomY, height, material, receiveShadow = true, castShadow = false) {
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: height,
     bevelEnabled: false,
@@ -60,6 +59,74 @@ function createExtrudedPolygonMesh(pts, bottomY, height, material, receiveShadow
   mesh.receiveShadow = receiveShadow;
   mesh.castShadow = castShadow;
   return mesh;
+}
+
+function createExtrudedPolygonMesh(pts, bottomY, height, material, receiveShadow = true, castShadow = false) {
+  return extrudeShape(createWorldXZShape(pts), bottomY, height, material, receiveShadow, castShadow);
+}
+
+/** A polygon ring extruded from `bottomY`: `hole` is the inner ring cut out of it (a curbstone ring, say) */
+function createExtrudedRingMesh(outer, hole, bottomY, height, material, receiveShadow = true, castShadow = false) {
+  const shape = createWorldXZShape(outer);
+  if (hole) shape.holes.push(createWorldXZShape(hole));
+  return extrudeShape(shape, bottomY, height, material, receiveShadow, castShadow);
+}
+
+/**
+ * A block's raised sidewalk band: the flat strip at `y` between `outer` (the ring just inside the curbstone) and
+ * `inner` (the ring at the back of the band), the outer lip that steps down to the curbstone top (`lipBottomY`), and
+ * the inner drop from the band down to the lot ground (`innerBottomY`). Both rings have the same vertex count & order
+ * (offsetPolygonInward keeps them). uv = (metres from the kerb line, metres along the kerb), so the pavers run with the
+ * kerb and the concrete banding squares up with the corners.
+ */
+function createSidewalkBandGeometry(outer, inner, y, lipBottomY, innerBottomY, uOuter, uInner) {
+  const n = outer.length;
+  const positions = [], uvs = [], indices = [];
+  const arcOf = (ring) => {
+    const arc = [0];
+    for (let i = 1; i <= n; i++) {
+      const a = ring[i - 1], b = ring[i % n];
+      arc.push(arc[i - 1] + Math.hypot(b.x - a.x, b.z - a.z));
+    }
+    return arc;
+  };
+  const arcOut = arcOf(outer), arcIn = arcOf(inner);
+  const CCW = polygonArea(outer) > 0; // signed area in (x, z): +1 means interior is left of each edge
+  // quad(p0, p1, p2, p3): triangles (p0, p1, p2) and (p1, p3, p2), flipped when their normal misses `want`
+  const quad = (pts, uv, want) => {
+    const [a, b, c] = pts;
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const flip = nx * want[0] + ny * want[1] + nz * want[2] < 0;
+    const o = positions.length / 3;
+    for (const p of pts) positions.push(p[0], p[1], p[2]);
+    for (const t of uv) uvs.push(t[0], t[1]);
+    if (flip) indices.push(o, o + 2, o + 1, o + 1, o + 2, o + 3);
+    else indices.push(o, o + 1, o + 2, o + 1, o + 3, o + 2);
+  };
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const a = outer[i], b = outer[j], c = inner[i], d = inner[j];
+    const ex = b.x - a.x, ez = b.z - a.z;
+    const outward = CCW ? [ez, 0, -ex] : [-ez, 0, ex];
+    // top strip: outer ring -> inner ring, facing up
+    quad([[a.x, y, a.z], [b.x, y, b.z], [c.x, y, c.z], [d.x, y, d.z]],
+      [[uOuter, arcOut[i]], [uOuter, arcOut[i + 1]], [uInner, arcIn[i]], [uInner, arcIn[i + 1]]], [0, 1, 0]);
+    // outer lip: curbstone top -> paver edge, facing the roadway
+    quad([[a.x, y, a.z], [b.x, y, b.z], [a.x, lipBottomY, a.z], [b.x, lipBottomY, b.z]],
+      [[uOuter, arcOut[i]], [uOuter, arcOut[i + 1]], [uOuter, arcOut[i]], [uOuter, arcOut[i + 1]]], outward);
+    // inner drop: paver edge down to the lot ground, facing the block interior
+    quad([[c.x, y, c.z], [d.x, y, d.z], [c.x, innerBottomY, c.z], [d.x, innerBottomY, d.z]],
+      [[uInner, arcIn[i]], [uInner, arcIn[i + 1]], [uInner, arcIn[i]], [uInner, arcIn[i + 1]]],
+      [-outward[0], -outward[1], -outward[2]]);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function createFlatPolygonMesh(pts, y, material, receiveShadow = true) {
@@ -339,25 +406,35 @@ function buildCityGrid(scene) {
   }
   mergeInto(dikeGeos, groundMat);
 
-  // 3. RAISED SIDEWALKS & GRANITE CURBSTONES: every curb island between the roadways (city-config.js BLOCKS)
+  // 3. RAISED SIDEWALKS & GRANITE CURBSTONES: every curb island between the roadways (city-config.js BLOCKS).
+  //    Each block gets a 0.25 m curbstone ring at 0.18 m, then a 2.75 m paver band out to SIDEWALK_WIDTH from the kerb
+  //    at 0.22 m, and the block interior stays at ground level for the buildings and their lots.
   const sidewalkMat = createSidewalkMaterial();
   const curbMat = createCurbMaterial();
-  const blockSidewalks = []; // { cx, cz, w, d, block } axis-aligned slabs (irregular islands: their lot cover)
+  const blockSidewalks = []; // { cx, cz, w, d, block } axis-aligned lot covers (irregular islands: their lot cover)
   const roadSidewalks = []; // the curbs road-network.js bounds the roads with
   const slabGeos = [];
   const curbGeos = [];
   const SW_TOP = 0.22;
+  const CURB_TOP = 0.18;
+  const KERB_INSET = 0.25;
   for (const b of BLOCKS) {
+    const curbInner = offsetPolygonInward(b.poly, KERB_INSET);
+    const bandInner = offsetPolygonInward(b.poly, SIDEWALK_WIDTH);
+    if (curbInner && bandInner) {
+      curbGeos.push(createExtrudedRingMesh(b.poly, curbInner, 0.0, CURB_TOP, curbMat).geometry);
+      slabGeos.push(createSidewalkBandGeometry(curbInner, bandInner, SW_TOP, CURB_TOP, 0.0, KERB_INSET, SIDEWALK_WIDTH));
+    } else {
+      // too tight for a 3 m band (future small blocks): a full curb ring with a paved top slab
+      curbGeos.push(createExtrudedPolygonMesh(b.poly, 0.0, CURB_TOP, curbMat).geometry);
+      if (curbInner) slabGeos.push(createExtrudedPolygonMesh(curbInner, 0.03, SW_TOP - 0.03, sidewalkMat).geometry);
+    }
     if (b.rect) {
       const slab = { cx: (b.minX + b.maxX) * 0.5, cz: (b.minZ + b.maxZ) * 0.5, w: b.maxX - b.minX, d: b.maxZ - b.minZ, block: b };
       blockSidewalks.push(slab);
       if (b.median) addFootprint(slab.cx, slab.cz, slab.w, slab.d);
       else roadSidewalks.push({ minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ });
     } else {
-      // curb (granite) ring under a sidewalk slab inset by 0.25 m, like the instanced pair above
-      curbGeos.push(createExtrudedPolygonMesh(b.poly, 0.0, 0.18, curbMat).geometry);
-      const inner = offsetPolygonInward(b.poly, 0.25);
-      if (inner) slabGeos.push(createExtrudedPolygonMesh(inner, 0.03, SW_TOP - 0.03, sidewalkMat).geometry);
       // rect cover for the consumers that work on rectangles: the lot rects grown back out to the curb
       for (const [x0, x1, z0, z1] of b.rects) {
         const r = { minX: x0 - 4.4, maxX: x1 + 4.4, minZ: z0 - 4.4, maxZ: z1 + 4.4 };
@@ -369,29 +446,6 @@ function buildCityGrid(scene) {
   }
   mergeInto(curbGeos, curbMat, false);
   mergeInto(slabGeos, sidewalkMat);
-
-  const rectSlabs = blockSidewalks.filter((s) => !s.cover);
-  if (rectSlabs.length) {
-    const swInstanced = new THREE.InstancedMesh(unitBox, sidewalkMat, rectSlabs.length);
-    const curbInstanced = new THREE.InstancedMesh(unitBox, curbMat, rectSlabs.length);
-    swInstanced.receiveShadow = true;
-    curbInstanced.receiveShadow = true;
-    rectSlabs.forEach((blk, i) => {
-      dummy.rotation.set(0, 0, 0);
-      dummy.position.set(blk.cx, 0.125, blk.cz);
-      dummy.scale.set(blk.w - 0.5, 0.19, blk.d - 0.5);
-      dummy.updateMatrix();
-      swInstanced.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(blk.cx, 0.095, blk.cz);
-      dummy.scale.set(blk.w, 0.17, blk.d);
-      dummy.updateMatrix();
-      curbInstanced.setMatrixAt(i, dummy.matrix);
-    });
-    swInstanced.instanceMatrix.needsUpdate = true;
-    curbInstanced.instanceMatrix.needsUpdate = true;
-    group.add(swInstanced, curbInstanced);
-  }
 
   // Park & plaza tree and lamp sites, read by street-details.js after the city grid is built
   centralParkClearings = null;

@@ -152,7 +152,8 @@ for (const r of ROADS) {
   for (let i = 0; i + 1 < r.pts.length; i++) {
     const a = r.pts[i];
     const b = r.pts[i + 1];
-    const seg = { ax: a.x, az: a.z, bx: b.x, bz: b.z, half: r.w * 0.5 };
+    // the kerb line is the block outline, which the block raster kept at max(w, 7) / 2 (tools/build-gubat.mjs)
+    const seg = { ax: a.x, az: a.z, bx: b.x, bz: b.z, half: Math.max(r.w, 7) * 0.5 };
     for (let ix = Math.floor(Math.min(a.x, b.x) / KERB_CELL); ix <= Math.floor(Math.max(a.x, b.x) / KERB_CELL); ix++) {
       for (let iz = Math.floor(Math.min(a.z, b.z) / KERB_CELL); iz <= Math.floor(Math.max(a.z, b.z) / KERB_CELL); iz++) {
         const k = ix * 100000 + iz;
@@ -162,6 +163,41 @@ for (const r of ROADS) {
     }
   }
 }
+/** Width of the paved sidewalk band that runs round every block, measured in from the kerb line (m) */
+const SIDEWALK_WIDTH = 3.0;
+
+/**
+ * Nearest point on a roadway edge to (x, z): `gap` is the same signed distance `roadClearance` returns, `x`/`z` is
+ * the point on the kerb line it was measured to, and `nx`/`nz` is the unit vector pointing away from the road — the
+ * direction a building sitting on the street has to be pushed back.
+ */
+function nearestRoadEdge(x, z, radius = 30) {
+  let best = null;
+  let bestGap = radius;
+  const ix0 = Math.floor((x - radius) / KERB_CELL), ix1 = Math.floor((x + radius) / KERB_CELL);
+  const iz0 = Math.floor((z - radius) / KERB_CELL), iz1 = Math.floor((z + radius) / KERB_CELL);
+  for (let ix = ix0; ix <= ix1; ix++) {
+    for (let iz = iz0; iz <= iz1; iz++) {
+      const list = KERB_GRID.get(ix * 100000 + iz);
+      if (!list) continue;
+      for (const s of list) {
+        const dx = s.bx - s.ax, dz = s.bz - s.az;
+        const L2 = dx * dx + dz * dz || 1e-9;
+        let t = ((x - s.ax) * dx + (z - s.az) * dz) / L2;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const px = s.ax + t * dx, pz = s.az + t * dz;
+        const d = Math.hypot(x - px, z - pz);
+        const gap = d - s.half;
+        if (gap >= bestGap) continue;
+        bestGap = gap;
+        const nx = d > 1e-6 ? (x - px) / d : 0, nz = d > 1e-6 ? (z - pz) / d : 0;
+        best = { gap, x: px + nx * s.half, z: pz + nz * s.half, nx, nz };
+      }
+    }
+  }
+  return best;
+}
+
 function roadClearance(x, z, radius = 30) {
   let best = radius;
   const ix0 = Math.floor((x - radius) / KERB_CELL), ix1 = Math.floor((x + radius) / KERB_CELL);
@@ -229,6 +265,27 @@ function blockAt(x, z) {
     if (b.rect || pointInPolygon(b.poly, x, z)) return b;
   }
   return null;
+}
+/** Is (x, z) on the raised sidewalk band of a block? Inside the block outline and within SIDEWALK_WIDTH of the kerb */
+function onSidewalkBand(x, z) {
+  const b = blockAt(x, z);
+  if (!b) return false;
+  if (!b.poly) return true; // a block with no outline is all sidewalk
+  if (b.rect) {
+    return x - b.minX < SIDEWALK_WIDTH || b.maxX - x < SIDEWALK_WIDTH
+      || z - b.minZ < SIDEWALK_WIDTH || b.maxZ - z < SIDEWALK_WIDTH;
+  }
+  let best = Infinity;
+  for (let i = 0, j = b.poly.length - 1; i < b.poly.length; j = i++) {
+    const a = b.poly[j], c = b.poly[i];
+    const dx = c.x - a.x, dz = c.z - a.z;
+    const l2 = dx * dx + dz * dz || 1e-9;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2));
+    const d = Math.hypot(a.x + t * dx - x, a.z + t * dz - z);
+    if (d < best) best = d;
+    if (best <= SIDEWALK_WIDTH) return true;
+  }
+  return best <= SIDEWALK_WIDTH;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -388,8 +445,11 @@ export {
   streetZ,
   avenueX,
   blockAt,
+  onSidewalkBand,
   nearestRoads,
   roadClearance,
+  nearestRoadEdge,
+  SIDEWALK_WIDTH,
   getLocationLabel,
   isTypingInField,
   signalPhase,

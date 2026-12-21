@@ -25,7 +25,7 @@ the frame is true north rather than rotated to a grid as upstream's Manhattan is
 | Streets | 163 OSM ways → **108** road polylines (named streets kept whole, unnamed lanes kept per way), 30 names |
 | Road graph | **253** junction nodes, **331** links — the drivable network the AI traffic circulates on |
 | Coast | 3 `natural=coastline` ways chained south→north, closed inland → the land ring (266 points) |
-| Blocks | **72** raised sidewalk islands (land cleared of roadways and water, kept clear of the shore) |
+| Blocks | **72** sidewalk blocks — a 3 m raised paver band (terracotta, pale concrete banding) on a 0.25 m kerb ring round a ground-level interior |
 | Water | **144** fishponds, ponds and the river drawn on the land |
 | Landmarks | 12 named OSM features we carry, plus the hand-placed anchors below |
 
@@ -135,6 +135,28 @@ Two things were learned fixing this:
   therefore back-facing, and they lit **black** — a broken row of dark rectangles along the waterline, visible from the
   drone and at the fly ceiling. `sandStrip()` now winds every quad by its own signed area in xz, and the sand material
   is single-sided again.
+
+## Sidewalks and setbacks
+
+Gubat's sidewalks are the red interlocking pavers with pale concrete banding that Gelo photographed on a town street.
+Each block keeps its interior at ground level and raises only a **3.0 m band** from the kerb line
+(`SIDEWALK_WIDTH` in `js/city-config.js`):
+
+- a 0.25 m **kerb ring** (0 → 0.18 m, `createCurbMaterial`), then the band to a top of `SW_TOP = 0.22` m, with an
+  outer lip up from the kerb and an inner drop back to the ground at 3.0 m. `createSidewalkBandGeometry()` in
+  `js/city-grid.js` builds it as a quad strip whose UVs run in metres — `u` across the band from the kerb, `v` along the
+  outline — so the brick courses and the cross bands follow every polygon corner.
+- `createSidewalkMaterial()` paints **terracotta pavers** 0.1 m across × 0.2 m along in running bond, with a **0.42 m
+  concrete border** at both edges and a **0.32 m cross band** every 4.5 m panel; the side faces are concrete. Gum,
+  puddles, canyon ambient occlusion and bump relief are kept from the old slab material.
+- `onSidewalkBand(x, z)` is the ground-height query for the controllers, the pedestrians' default ground and the
+  street-furniture placement, so props and feet only stand on the raised band.
+
+Surveyed buildings keep off that band. `fitBuildingsOffRoads()` in `js/buildings.js` walks every footprint edge for the
+worst point against the kerb: **3.3 m** clear on a block, **1.5 m** off a block. A footprint that is too close is first
+**moved** away from the kerb (up to six passes of ≤ 4 m, rejected if it hits a neighbour), and only if that fails
+**clipped** at the setback line. At startup: **356 moved, 840 trimmed, 144 dropped** of 4,451 surveyed footprints,
+leaving **4,307** rendered.
 
 ## Time of day
 

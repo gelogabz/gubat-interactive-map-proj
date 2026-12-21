@@ -22,7 +22,9 @@ import {
 import {
   CENTRAL_PARK_BOUNDS,
   ISLAND_BOUNDS,
-  roadClearance
+  SIDEWALK_WIDTH,
+  blockAt,
+  nearestRoadEdge
 } from './city-config.js';
 import {
   createPreWarBuildingMaterial,
@@ -135,15 +137,17 @@ class Quadtree {
 }
 
 /**
- * OSM footprints in the Philippines are routinely drawn over the roadway. Pull any footprint that reaches the kerb
- * back off the street — it shrinks about its own centre until the whole outline clears the roadway edge — and throw out
- * the ones drawn clean across the street (they shrink to nothing).
+ * OSM footprints in the Philippines are routinely drawn over the roadway or across the sidewalk band. Pull any
+ * footprint that reaches the kerb back off the street: first slide the whole outline away from the road (when it can
+ * move without landing on a neighbour), else trim the part that crosses the setback line, and throw out what is left
+ * as a sliver. On a block the setback leaves the full 3 m raised sidewalk band plus a 0.3 m margin clear; off-block
+ * footprints only need to clear the kerb line itself.
  *
  * The test walks the *edges*, not just the corners: a long wall can clear every corner and still lie across a lane
  * between two of them, which is exactly what a house sitting in a street looks like from above.
  */
-function kerbGap(polygons) {
-  let worst = Infinity;
+function worstKerbPoint(polygons) {
+  let worst = Infinity, nx = 0, nz = 0, wx = 0, wz = 0, onBlock = false;
   for (const polygon of polygons) {
     for (const ring of [polygon.outer, ...polygon.holes]) {
       for (let i = 0; i < ring.length; i++) {
@@ -151,43 +155,158 @@ function kerbGap(polygons) {
         const steps = Math.max(1, Math.ceil(Math.hypot(c.x - a.x, c.z - a.z) / 3));
         for (let k = 0; k < steps; k++) {
           const t = k / steps;
-          worst = Math.min(worst, roadClearance(a.x + (c.x - a.x) * t, a.z + (c.z - a.z) * t));
-        }
-      }
-    }
-  }
-  return worst;
-}
-function fitBuildingsOffRoads(buildings) {
-  const KEEP = 1.5; // metres of ground kept clear of the kerb line
-  const kept = [];
-  for (const b of buildings) {
-    let worst = Infinity;
-    for (let pass = 0; pass < 8; pass++) {
-      worst = kerbGap(b.polygons);
-      if (worst >= KEEP) break;
-      const s = worst < 0 ? 0.8 : 0.93;
-      for (const polygon of b.polygons) {
-        for (const ring of [polygon.outer, ...polygon.holes]) {
-          for (const p of ring) {
-            p.x = b.cx + (p.x - b.cx) * s;
-            p.z = b.cz + (p.z - b.cz) * s;
+          const px = a.x + (c.x - a.x) * t, pz = a.z + (c.z - a.z) * t;
+          if (!onBlock && blockAt(px, pz)) onBlock = true;
+          const edge = nearestRoadEdge(px, pz, 40);
+          if (edge && edge.gap < worst) {
+            worst = edge.gap; nx = edge.nx; nz = edge.nz; wx = px; wz = pz;
           }
         }
       }
     }
-    if (worst < 0) continue;
-    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-    for (const polygon of b.polygons) for (const p of polygon.outer) {
-      minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-      minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
-    }
-    if (Math.min(maxX - minX, maxZ - minZ) < 2.5) continue; // a sliver left between two kerbs
-    b.minX = minX; b.maxX = maxX; b.minZ = minZ; b.maxZ = maxZ;
-    b.cx = (minX + maxX) / 2; b.cz = (minZ + maxZ) / 2;
-    kept.push(b);
   }
-  return kept;
+  return { gap: worst, nx, nz, wx, wz, onBlock };
+}
+function pushDirection(w, cx, cz) {
+  if (Math.hypot(w.nx, w.nz) > 0.2) return [w.nx, w.nz];
+  const edge = nearestRoadEdge(w.wx, w.wz, 40);
+  const vx = cx - (edge ? edge.x : w.wx), vz = cz - (edge ? edge.z : w.wz);
+  const l = Math.hypot(vx, vz) || 1;
+  return [vx / l, vz / l];
+}
+function translatePolygons(polygons, dx, dz) {
+  for (const polygon of polygons) {
+    for (const ring of [polygon.outer, ...polygon.holes]) {
+      for (const p of ring) { p.x += dx; p.z += dz; }
+    }
+  }
+}
+function boundsOf(polygons) {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const polygon of polygons) for (const p of polygon.outer) {
+    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+    minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
+  }
+  return { minX, maxX, minZ, maxZ, cx: (minX + maxX) / 2, cz: (minZ + maxZ) / 2 };
+}
+/** Keep the part of a ring on the `n` side of the line through (cx, cz) */
+function clipRing(ring, cx, cz, nx, nz) {
+  const out = [];
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    const da = (a.x - cx) * nx + (a.z - cz) * nz;
+    const db = (b.x - cx) * nx + (b.z - cz) * nz;
+    if (da >= 0) out.push({ x: a.x, z: a.z });
+    if ((da >= 0) !== (db >= 0)) {
+      const t = da / (da - db);
+      out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+    }
+  }
+  const clean = [];
+  for (const p of out) {
+    if (!clean.length || Math.hypot(p.x - clean[clean.length - 1].x, p.z - clean[clean.length - 1].z) > 1e-4) clean.push(p);
+  }
+  if (clean.length > 1 && Math.hypot(clean[0].x - clean[clean.length - 1].x, clean[0].z - clean[clean.length - 1].z) < 1e-4) clean.pop();
+  return clean;
+}
+function footprintHits(n, bb, hx, hz) {
+  if (n.maxX < bb.minX || n.minX > bb.maxX || n.maxZ < bb.minZ || n.minZ > bb.maxZ) return false;
+  if (n.minX >= bb.minX && n.maxX <= bb.maxX && n.minZ >= bb.minZ && n.maxZ <= bb.maxZ) return true;
+  return n.polygons.some((p) => polygonBoxOverlaps(p, bb.cx, bb.cz, hx, hz));
+}
+function fitBuildingsOffRoads(buildings) {
+  const KEEP_BAND = SIDEWALK_WIDTH + 0.3; // on a block: clear the whole raised sidewalk band plus a margin
+  const KEEP_EDGE = 1.5; // off-block footprints: just clear of the kerb line
+  // Spatial hash of the original bounds (generous pad: a footprint may slide up to ~9 m)
+  const CELL = 64, PAD = 24;
+  const grid = new Map();
+  const cellKey = (ix, iz) => ix * 100000 + iz;
+  buildings.forEach((b, i) => {
+    for (let ix = Math.floor((b.minX - PAD) / CELL); ix <= Math.floor((b.maxX + PAD) / CELL); ix++) {
+      for (let iz = Math.floor((b.minZ - PAD) / CELL); iz <= Math.floor((b.maxZ + PAD) / CELL); iz++) {
+        const k = cellKey(ix, iz);
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(i);
+      }
+    }
+  });
+  const nearby = (minX, maxX, minZ, maxZ) => {
+    const found = new Set();
+    for (let ix = Math.floor(minX / CELL); ix <= Math.floor(maxX / CELL); ix++) {
+      for (let iz = Math.floor(minZ / CELL); iz <= Math.floor(maxZ / CELL); iz++) {
+        for (const i of grid.get(cellKey(ix, iz)) || []) found.add(i);
+      }
+    }
+    return found;
+  };
+  let kept = 0, moved = 0, trimmed = 0, dropped = 0;
+  const result = [];
+  buildings.forEach((b, index) => {
+    let w = worstKerbPoint(b.polygons);
+    const onBlock = w.onBlock || !!blockAt(b.cx, b.cz);
+    const keep = onBlock ? KEEP_BAND : KEEP_EDGE;
+    if (w.gap >= keep) {
+      kept++;
+      result.push(b);
+      return;
+    }
+    const start = boundsOf(b.polygons);
+    // 1. Slide the whole footprint away from the road, if it can do so without landing on a neighbour
+    let dx = 0, dz = 0, clear = false;
+    for (let pass = 0; pass < 6; pass++) {
+      w = worstKerbPoint(b.polygons);
+      if (w.gap >= keep) { clear = true; break; }
+      const [nx, nz] = pushDirection(w, start.cx, start.cz);
+      const step = Math.min(4, keep - w.gap + 0.05);
+      translatePolygons(b.polygons, nx * step, nz * step);
+      const bb = boundsOf(b.polygons);
+      const hx = (bb.maxX - bb.minX) / 2, hz = (bb.maxZ - bb.minZ) / 2;
+      let hit = false;
+      for (const ni of nearby(bb.minX - 1, bb.maxX + 1, bb.minZ - 1, bb.maxZ + 1)) {
+        if (ni === index) continue;
+        const n = buildings[ni];
+        if (n.minX === undefined) continue; // dropped neighbour
+        if (footprintHits(n, bb, hx, hz)) { hit = true; break; }
+      }
+      const after = hit ? null : worstKerbPoint(b.polygons);
+      if (hit || after.gap <= w.gap + 1e-3) {
+        translatePolygons(b.polygons, -nx * step, -nz * step);
+        break;
+      }
+      dx += nx * step; dz += nz * step;
+    }
+    if (!clear) clear = worstKerbPoint(b.polygons).gap >= keep;
+    if (clear) {
+      moved++;
+      Object.assign(b, boundsOf(b.polygons));
+      result.push(b);
+      return;
+    }
+    translatePolygons(b.polygons, -dx, -dz);
+    // 2. Trim the part that crosses the setback line
+    for (let pass = 0; pass < 12; pass++) {
+      w = worstKerbPoint(b.polygons);
+      if (w.gap >= keep) break;
+      const [nx, nz] = pushDirection(w, start.cx, start.cz);
+      const shift = keep - w.gap + 0.02;
+      const cx = w.wx + nx * shift, cz = w.wz + nz * shift;
+      for (const polygon of b.polygons) {
+        polygon.outer = clipRing(polygon.outer, cx, cz, nx, nz);
+        polygon.holes = polygon.holes.map((h) => clipRing(h, cx, cz, nx, nz)).filter((h) => h.length >= 3);
+      }
+      b.polygons = b.polygons.filter((p) => p.outer.length >= 3);
+      if (!b.polygons.length) break;
+    }
+    if (!b.polygons.length) { b.minX = undefined; dropped++; return; }
+    const bb = boundsOf(b.polygons);
+    if (Math.min(bb.maxX - bb.minX, bb.maxZ - bb.minZ) < 2.5) { b.minX = undefined; dropped++; return; }
+    if (worstKerbPoint(b.polygons).gap < 0) { b.minX = undefined; dropped++; return; }
+    trimmed++;
+    Object.assign(b, bb);
+    result.push(b);
+  });
+  fitBuildingsOffRoads.stats = { kept, moved, trimmed, dropped };
+  return result;
 }
 
 function buildCityBlocks(scene, landmarkColliders = []) {
@@ -280,6 +399,8 @@ function buildCityBlocks(scene, landmarkColliders = []) {
   surveyedBuildings = fitBuildingsOffRoads(surveyedBuildings);
   console.info(`[buildings] ${surveyedBuildings.length} of ${surveyedBefore} surveyed buildings clear of the streets;`
     + ` ${reservedBefore} kept out of the ${KIT_LOTS.length} building kit pieces`);
+  const fitStats = fitBuildingsOffRoads.stats;
+  console.info(`[buildings] setbacks: ${fitStats.moved} moved, ${fitStats.trimmed} trimmed, ${fitStats.dropped} dropped`);
   const landmarkReserves = [...LANDMARK_RESERVE, ...landmarkColliders.map((c) =>
     ({ x0: c.minX, x1: c.maxX, z0: c.minZ, z1: c.maxZ, height: c.maxY ?? Infinity }))];
   const hitR = (a, x0, x1, z0, z1) => a.x0 < x1 && a.x1 > x0 && a.z0 < z1 && a.z1 > z0;
@@ -432,7 +553,7 @@ function buildCityBlocks(scene, landmarkColliders = []) {
           const x = alongX ? s.cx + u : s.cx + o;
           const z = alongX ? s.cz + o : s.cz + u;
           const h = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
-          sites.push({ x, y: 0.22, z, scale: 0.8 + h * 0.3, species: h < 0.55 ? 1 : 0, tier: 1 });
+          sites.push({ x, y: 0, z, scale: 0.8 + h * 0.3, species: h < 0.55 ? 1 : 0, tier: 1 });
         }
       }
     }

@@ -9,6 +9,7 @@ import {
   streetZ,
   SIGNAL_TIMING,
   blockAt,
+  onSidewalkBand,
   CENTRAL_PARK_BOUNDS as CPB,
   BLOCKS
 } from './city-config.js';
@@ -207,16 +208,16 @@ function buildStreetDetails(scene, colliders = []) {
   const inPlaza = (x, z, m = 1.0) =>
     plazaRects.some((r) => x > r.minX - m && x < r.maxX + m && z > r.minZ - m && z < r.maxZ + m);
 
-  // True only when (x, z) and its surrounding pad-meter footprint sit on a real curb island (never in a road or median)
+  // True only when (x, z) and its surrounding pad-meter footprint sit on the raised sidewalk band of a real curb
+  // island (never in a road, a median, or on the lot ground behind the band)
   const isOnCurbIsland = (x, z, pad = 0.55) => {
     const b = blockAt(x, z);
-    if (!b || b.median) return false;
+    if (!b || b.median || !onSidewalkBand(x, z)) return false;
     if (pad <= 0) return true;
-    const b1 = blockAt(x - pad, z);
-    const b2 = blockAt(x + pad, z);
-    const b3 = blockAt(x, z - pad);
-    const b4 = blockAt(x, z + pad);
-    return !!(b1 && !b1.median && b2 && !b2.median && b3 && !b3.median && b4 && !b4.median);
+    const b1 = blockAt(x - pad, z), b2 = blockAt(x + pad, z), b3 = blockAt(x, z - pad), b4 = blockAt(x, z + pad);
+    return !!(b1 && !b1.median && b2 && !b2.median && b3 && !b3.median && b4 && !b4.median
+      && onSidewalkBand(x - pad, z) && onSidewalkBand(x + pad, z)
+      && onSidewalkBand(x, z - pad) && onSidewalkBand(x, z + pad));
   };
 
   // True only when (x, z) is on a non-park, non-median, non-plaza sidewalk with `pad` clearance from all curbs

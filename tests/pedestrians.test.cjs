@@ -833,7 +833,7 @@ test('a vehicle driving into a walker knocks them down; they lie a while, get up
   const { createPedestrianSystem } = loadModule(readFileSync(join(__dirname, '../js/pedestrian-system.js'), 'utf8'), {
     imports: {
       './random.js': random,
-      './city-config.js': { blockAt: () => null },
+      './city-config.js': { blockAt: () => null, onSidewalkBand: () => false },
       './pedestrian-routes.js': { createPedestrianRoutes: () => ({ next: () => null, share: () => 1, canDodge: () => true }) },
       './pedestrians.js': pedestriansModule,
       './ragdoll.js': ragdollModule

@@ -279,7 +279,7 @@ class CameraSystem {
       case 'fifthAve': {
         // Quezon Street in the town centre looking south down the street toward the plaza
         const sway = Math.sin(elapsed * 0.25) * 1.8;
-        desiredPos.set(-19.0 + sway, 6.5, 15.0);
+        desiredPos.set(-23.3 + sway, 6.5, 15.0);
         desiredLook.set(20.0, 5.0, 330.0);
         break;
       }
@@ -287,7 +287,7 @@ class CameraSystem {
       case 'timesSquare': {
         // Calderon Street at Quezon Street, the poblacion crossroads, looking west along Calderon
         const sway = Math.sin(elapsed * 0.3) * 3.0;
-        desiredPos.set(45.0 + sway, 5.5, 95.0);
+        desiredPos.set(45.0 + sway, 5.5, 88.4);
         desiredLook.set(-420.0, 5.0, 165.0);
         break;
       }

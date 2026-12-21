@@ -37,13 +37,13 @@ would not). Nothing secret is in the repo — the dev keys live in `~/.config/`,
 
 ## What's in it
 
-- **The real town** — Gubat's coastline, 108 road polylines, 72 curb islands and 144 water bodies from OpenStreetMap,
-  drawn as ground, asphalt road ribbons and a sand beachfront along the bay.
+- **The real town** — Gubat's coastline, 108 road polylines, 72 sidewalk blocks and 144 water bodies from
+  OpenStreetMap, drawn as ground, asphalt road ribbons, terracotta-paver sidewalks and a sand beachfront along the bay.
 - **Real terrain** — the ground is not a plane: the inland hills rise 30–100 m out of the coastal shelf, and the horizon
   carries the ridge and **Mount Bulusan** (1,491 m, 17 km south-west) as the dark silhouette you see from the beach,
   from SRTM 30 m.
-- **4,508 buildings** from satellite-derived footprints (Microsoft Global ML + Google Open Buildings), pulled off the
-  roadways edge by edge.
+- **4,508 buildings** from satellite-derived footprints (Microsoft Global ML + Google Open Buildings); the ones that
+  reach a sidewalk are moved back or trimmed so every block keeps its 3 m paver sidewalk clear.
 - **Gubat's own public buildings** — the parish church beside Christ The King Park, the municipal hall, the public
   market, the transport terminal, a barangay hall, and a school kit (classroom blocks, covered walkways, a covered
   court, gates with painted name boards) on every school lot.
