@@ -28,12 +28,14 @@ import {
 } from './city-config.js';
 import {
   createPreWarBuildingMaterial,
+  createTropicalBuildingMaterial,
   createCurtainWallMaterial,
   createStorefrontMaterial,
   filteredPulse
 } from './tsl-materials.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
 import { KIT_LOTS } from './gubat-landmarks.js';
+import { manookNearest, bonifacioNearest } from './gubat-anchors.js';
 import { createBuildingFootprints } from './building-footprints.js';
 import { polygonContains, polygonBoxOverlaps } from './building-collision.js';
 import { pavedPlazaRects, parkTreeSites, sidewalkBlocks } from './city-grid.js';
@@ -383,6 +385,25 @@ function buildCityBlocks(scene, landmarkColliders = []) {
   const materials = facades.map(([create, opts]) => create({ ...opts, footprintLocal: true }));
   const storeys = facades.map(([, opts]) => opts.floorHeight);
 
+  // Gubat's own street-wall palette near Manook Street: painted cement shop-houses and houses under rusty or
+  // galvanised corrugated iron, swapped in for the Manhattan masonry & curtain-wall buckets below.
+  const tropicalStyles = [
+    { wallColor: 0xe3ddca, trimColor: 0xf4efe4, roofColor: 0x8a4b33, seed: 11.4, windowWidth: 2.1, floorHeight: 3.05 },
+    { wallColor: 0xb9c8ae, trimColor: 0xe7e8db, roofColor: 0x6b7377, seed: 23.8, windowWidth: 2.05, floorHeight: 3.05 },
+    { wallColor: 0xa9c3cf, trimColor: 0xeef1ee, roofColor: 0x89503a, seed: 37.2, windowWidth: 2.15, floorHeight: 3.1 },
+    { wallColor: 0xd9b79b, trimColor: 0xf0e5d6, roofColor: 0x747b7d, seed: 49.6, windowWidth: 2.0, floorHeight: 3.0 },
+    { wallColor: 0xd9d7cf, trimColor: 0xf2efe8, roofColor: 0x7d4a35, seed: 61.1, windowWidth: 2.2, floorHeight: 3.1 },
+    { wallColor: 0xdccb9c, trimColor: 0xf2ecd9, roofColor: 0x656d70, seed: 73.5, windowWidth: 2.1, floorHeight: 3.05 },
+    { wallColor: 0xc9a9a0, trimColor: 0xeee1d7, roofColor: 0x824831, seed: 85.9, windowWidth: 2.0, floorHeight: 3.0 },
+    { wallColor: 0xa7c5b7, trimColor: 0xe9eee6, roofColor: 0x72797b, seed: 97.3, windowWidth: 2.15, floorHeight: 3.1 }
+  ];
+  const tropicalMaterials = tropicalStyles.map((opts) =>
+    createTropicalBuildingMaterial({ ...opts, footprintLocal: true, cornerPier: 0.65 }));
+  const tropicalStoreys = tropicalStyles.map((opts) => opts.floorHeight);
+  const allMaterials = [...materials, ...tropicalMaterials];
+  const allStoreys = [...storeys, ...tropicalStoreys];
+  const TROPICAL = materials.length;
+
   // Keep authored landmarks clear of surveyed buildings and architectural details.
   // Keep the schools, the town kit and the park clear of surveyed buildings: the buildings in gubat-landmarks.js stand
   // there, and the ML footprint set is dense enough to bury a school yard in houses otherwise.
@@ -486,17 +507,32 @@ function buildCityBlocks(scene, landmarkColliders = []) {
     }
   }
 
-  const surveyedBuckets = materials.map(() => []);
+  const surveyedBuckets = allMaterials.map(() => []);
   const detailsToPlace = [];
   for (const b of surveyedBuildings) {
     const seed = Math.round(b.cx * 31 + b.cz * 17);
     const rand = mulberry32(seed);
     const tone = rand();
-    const mat = b.year && b.year < 1945 ? (tone < 0.8 ? 0 : 1)
-      : b.year && b.year < 1980 ? (tone < 0.55 ? 0 : 3)
-        : tone < 0.6 ? 2 : 4;
-    // The survey has no building-use data; choose retail independently of facade style and roof details.
-    const storefronts = b.height >= 6 && mulberry32(seed ^ 0x53544f52)() < 0.55;
+    // Near Manook Street the survey's buildings are Gubat's low painted concrete shop-houses, not Manhattan glass
+    // or limestone. The tropical set covers the whole poblacion (130 m either side of the high street) and the streets
+    // that run beside it (Bonifacio, 130 m too); taller outliers stay on the masonry set.
+    const nearManook = manookNearest(b.cx, b.cz);
+    const nearBonifacio = bonifacioNearest(b.cx, b.cz);
+    const tropical = (nearManook.d < 130 || nearBonifacio.d < 130) && b.height <= 16;
+    let mat;
+    if (tropical) {
+      const pick = Math.abs(Math.sin(b.cx * 12.9898 + b.cz * 78.233 + 4.7) * 43758.5453) % 1;
+      mat = TROPICAL + Math.floor(pick * tropicalStyles.length);
+    } else {
+      mat = b.year && b.year < 1945 ? (tone < 0.8 ? 0 : 1)
+        : b.year && b.year < 1980 ? (tone < 0.55 ? 0 : 3)
+          : tone < 0.6 ? 2 : 4;
+    }
+    // The survey has no building-use data; choose retail independently of facade style and roof details. The Manook
+    // and Bonifacio commercial strips are shopfront-heavy, the residential ends are not.
+    const shopRoll = mulberry32(seed ^ 0x53544f52)();
+    const strip = (nearManook.d < 26 && b.cz > -370 && b.cz < 280) || (nearBonifacio.d < 18 && b.cz > -300 && b.cz < 170);
+    const storefronts = b.height >= 6 && shopRoll < (strip ? 0.78 : 0.55);
     const record = { ...b, tone, storefronts };
     surveyedBuckets[mat].push(record);
     const detail = {
@@ -513,8 +549,8 @@ function buildCityBlocks(scene, landmarkColliders = []) {
       detail.footprints.push({ h: top, pts: polygon.outer, holes: polygon.holes });
     }
     const neighbours = nearbyReserves(b, 6);
-    addSurveyedFireEscapes(b, detail, storeys[mat], neighbours);
-    detailsToPlace.push({ b: record, detail, masonry: mat < 2, rand, groundFloor: storeys[mat] });
+    if (mat < TROPICAL) addSurveyedFireEscapes(b, detail, allStoreys[mat], neighbours);
+    detailsToPlace.push({ b: record, detail, masonry: mat >= TROPICAL ? false : mat < 2, rand, groundFloor: allStoreys[mat] });
     allBlocks.push(detail);
   }
   // Reserve every fire escape before placing storefronts on neighbouring buildings.
@@ -524,8 +560,9 @@ function buildCityBlocks(scene, landmarkColliders = []) {
     quadtree.insert(detail);
   }
   // Shop walls draw their ground floor with the storefront material, at each facade's own storey height
-  group.add(createBuildingFootprints(surveyedBuckets.map((records, i) => ({ material: materials[i], records,
-    getNeighbours: i < 2 ? b => nearbyReserves(b, 2) : undefined, groundFloor: storeys[i] })), createStorefrontMaterial()));
+  group.add(createBuildingFootprints(surveyedBuckets.map((records, i) => ({ material: allMaterials[i], records,
+    getNeighbours: (i < 2 || i >= TROPICAL) ? b => nearbyReserves(b, 2) : undefined, groundFloor: allStoreys[i] })),
+  createStorefrontMaterial()));
 
   // Narrow empty lots become sitting areas with trees.
   {

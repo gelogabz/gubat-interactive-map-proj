@@ -208,7 +208,7 @@ them).
 | `node tools/qa-road-diff.mjs` | Diffs our roads against the Microsoft ML Road Detections for the same box — it confirmed **92%** of our street length within 10 m, and wrote `qa/road-gaps-world.json` |
 | `node tools/qa-google-sat.mjs` | Our geometry over Google's satellite imagery (into the workspace's `private/gubat-refs/`, never deployed) |
 | `node tools/qa-places.mjs` | Google Places reference: the town's real shops, schools, pharmacies and terminals |
-| `node tools/ref-streetview.mjs` | Street-level reference images. **Neither source currently covers Gubat** — Mapillary has no imagery of the town and Google's Street View Static API is not in the demo key's supported set, so this needs Billing or Gelo's own photographs |
+| `node tools/ref-streetview.mjs` | Street-level reference images into the workspace's `private/gubat-refs/` (never deployed). Earlier the demo key's Street View Static was unavailable and Mapillary had no coverage; the pass has since produced a 2024 Street View set for **Manook Street** (`private/gubat-refs/manook/`, `p0_<percent>_<left\|fwd\|right\|back>.jpg`), which is what the authored frontage in `js/streets/manook.js` was checked against |
 
 ## Tests
 

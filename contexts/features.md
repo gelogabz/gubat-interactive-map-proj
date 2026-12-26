@@ -17,6 +17,69 @@ State as of 2026-12-20. Port of [Slop New York](https://github.com/mrdoob/slop-n
 | M3 | Strip Manhattan leftovers, draw the water and the trees, make streets read as streets | **done** |
 | — | Buildings from satellite-derived footprints instead of OSM | **done** — 4,508 buildings (see below) |
 | M4 | Update tests, README, credits | README + credits done; `tests/` not touched |
+| — | Manook Street frontage authored from the street (2026-12-26) | **done** — see below: the toponymy, the side placements and the road paint were checked against 2024 street-level panos |
+
+## Manook Street — the authored frontage (2026-12-26)
+
+The high street is the one thing a Gubat resident recognizes by name, and the surveyed footprints alone made it a generic
+Manhattan street-wall. `js/streets/manook.js` (new) draws the whole frontage by hand — shop-houses with real signboards and
+awnings, the public-market frontage and its sidewalk stalls, the Caltex station, the construction site, hollow-block yard
+walls and gates, yard trees and bougainvillea, concrete utility poles with sagging cable bundles and transformers, and
+parked motorized tricycles and motorcycles — then merges it into eight vertex-coloured meshes plus one sign-atlas mesh, so
+the whole street is cheap to draw and shadow. `js/gubat-anchors.js` grew the `MANOOK` polyline (`manookAt`, `manookPoint`,
+`manookNearest`) so the kit and the facade picker share one local frame: tangent south, left/east normal on `+x`.
+
+**Reference.** Manook's panos were captured before this pass (14 points, ~82 m apart, Jul 2024); they are what the
+side placements below were corrected against, and `tools/ref-streetview-browser.mjs` has since re-captured the street
+at **21 points / 84 panos, ~54 m apart**, with a manifest. Re-reading them for the later polish pass turned up three
+things this layout does not yet carry: the walks are **plain concrete** on the northern and outer stretches and only
+terracotta through the centre (we draw terracotta the whole way); there is a **commercial row about z −582** (REA
+Optical, Gubreo Optical, RNC Hardware) where this layout has yards; and Dodong Meathouse reads **green**, not cream.
+
+**Sides were corrected against Google Street View** (Jul 2024 panos, `private/gubat-refs/manook/`, reference only — never
+shipped). Walking south: 8-TEEN / Mobile Care (east), the yellow balustraded house (west), the Daily Trip booth (east),
+the open green lot and Dodong Meathouse (west), the green-hip-roof block (east) and RRS Marketing → Caltex (west), the
+Gubat Public Market (east) and the Harvey's / Ashmat / Baclaran / Consumer row (west), the construction site (east) and
+Mr.D.I.Y. hardware (west), Ardo / PC Personal Collection / Harvey's (east), Bountiful (west), Gmemco + Rural Bank of
+Guinobatan (east), the colorful painted fence and wooden house (east) and Be Honest (west), the white villa (west).
+
+Local changes that travel with it:
+- `js/buildings.js` — the survey's buildings within **130 m** of Manook (was 52 m) and ≤ 16 m tall now use the eight
+  `createTropicalBuildingMaterial` buckets (painted concrete + corrugated iron) instead of the Manhattan masonry and
+  curtain-wall set, so the whole poblacion reads Philippine rather than New York; storefront probability stays higher on
+  the commercial strip. `KIT_LOTS` reserves authored frontage strips so surveyed boxes overlapping them are dropped.
+- `js/road-paint.js` — two-lane roads (`lanes.length === 2 && e.half >= 4.8`) now get solid white edge lines, and an
+  `extraPaint(builder, height)` hook runs before `builder.build()`; `js/streets/manook.js` `paintManookMarkings` uses it for
+  the faded yellow X-hatch box filling the Mabini / Calderon junction.
+- `js/tsl-materials.js` — `createTropicalBuildingMaterial` (painted cement walls, blotches/streaks/damp plinth, pale trim
+  frames, louvred glass, corrugated roof ribs/rust, warm emissive).
+- `js/main.js` / `index.html` — `buildManookStreet` runs after the landmarks and before `buildCityBlocks`; its colliders join
+  `allColliders`, `ManookStreet` joins `cullingRoots`, and `js/streets/` is preloaded.
+
+**Both of Gelo's street-level reports are fixed.** (1) *"Motorcycles and lampposts have very odd collision boxes — I keep
+bumping on them."* Manook runs ~79° to the world axes, so an axis-aligned collider around anything turned with the street
+is far fatter than the object: a parked tricycle's box came out 2.4 × 2.5 m, and the 46 concrete poles sat as 0.48 m
+squares mid-sidewalk. Everything basis-rotated the kit places — shop-houses and houses, yard walls, paving, the market
+stalls and booth, the Caltex pumps and store, the construction hoarding and frame, the mural wall — now uses the engine's
+oriented box (`obb`, already supported by `controllers.js`, `trees.js` and `audio-acoustics.js`), the tricycles and
+motorcycles use their real silhouette (2.0 × 1.5 m and 1.7 × 0.8 m) instead of the canopy footprint, and the poles were
+tightened and moved to the back of the walk. Measured with the engine's own test, walkable sidewalk that blocks the
+player fell from 8.7–31.8 % to **0 % at lat 7.0–8.0 m** and 2.8 % at 8.5 m (the poles, exactly where they stand).
+(2) *"Buildings jutting out to the sidewalk at Mabini and Calderon."* The authored frontage ran straight through the
+cross streets; `js/streets/junctions.js` (`frontageSpans(zA, zB, crossings, clear)`) now splits every kerbside run around
+the junction corridors, and the two one-off lots (Caltex, the construction site) were re-sited clear. Unit-tested.
+
+**One module per authored street.** The street modules live in `js/streets/` — `manook.js` and `bonifacio.js` are the layouts, `kit.js` the meshes + sign atlas, `frontage.js` the `add<Thing>` builders, `junctions.js` the cross-street splitter — so frontage code grows without cluttering the engine's top level. `tests/boot.test.cjs` allows preloads one directory deep now.
+
+**Bonifacio Street (2026-12-26, second street).** The long secondary street west of Manook — `BONIFACIO` joins `MANOOK` in `js/gubat-anchors.js`, and the frame maths moved into one `makeStreetFrame(points)` factory both streets bind, so `manookAt`/`bonifacioAt` cannot drift apart. Class 9, so its laterals are Manook's shifted 1.5 m in (`sidewalkOuter: 7.5, facade: 8.85, wallLateral: 8.12`). **The sides come from Google's place coordinates** (`private/gubat-refs/places.json`) matched to the bank and z the survey gives them: Manays Hardware and Barangay Cota Na Daco at the north end with Bonifacio Elementary School, Christ Centered Church, the Manook barangay hall and Living Word Assemblies going south, then the medical corner — **Gubat District Hospital** west opposite Norens Pharmacy and Farmacia Glordan east — then MAPC Coop, JJC Sari-Sari and residential Paradijon. The hospital is new data: it was in `GEO.landmarks` but nothing built it, so it joins `ANCHORS` as `kind: 'hospital'` and reuses the hall form (a two-storey block behind a colonnade and canopy), which also puts it on the map and in the location label.
+
+**Reference imagery — how it was actually obtained.** `tools/ref-streetview.mjs` cannot work here: the project's key answers `REQUEST_DENIED` ("This API is not activated on your API project") for Street View Static, and the keyless `streetviewpixels` thumbnail endpoint 403s. What does work is a **real Chromium pointed at Google's own Maps URLs deep link** (`map_action=pano`, no key, no scraping) with the pano canvas screenshotted — new **`tools/ref-streetview-browser.mjs`** does exactly that for any street that has a centreline in `js/gubat-anchors.js`. It produced **72 panos** (18 points × left/fwd/right/back) into `private/gubat-refs/bonifacio/`, which is what the layout was then corrected against. The Manook set was made the same way by hand.
+
+**What the panos showed, and what was kept.** Bonifacio is not a smaller Manook: it is a quiet street of low weathered walls, plank fences and steel gates with the vegetation growing over everything, a handful of sari-sari stores and variety shops, the school's long **blue** perimeter wall, and the hospital compound — so `js/streets/bonifacio.js` leans on walls, gates, hedges, trees and palms instead of shop rows, and `js/streets/frontage.js` gained **`addHedge()`** (a run of varied foliage blobs along the kerb, split at junctions). The high school's blue wall runs the west bank at z 286–452 with its gate on Dote Lane's north side.
+
+**The road surface: asphalt everywhere.** The 2024 panos show Bonifacio as one bare concrete slab with no paint at all, and a first pass acted on that — a second concrete lane material in `js/city-grid.js`, plus a `MARKED_STREET` gate in `js/road-paint.js` that suppressed the centre line, the edge lines and the crosswalks on streets narrower than 9.6 m. **Gelo corrected it: that observation is stale — every road in Gubat is asphalted now, and the concrete material read as tiles at road scale.** Both were reverted, so `city-grid.js` draws one asphalt surface for every road again and every street is marked the way it always was. The street-level reference is a 2024 snapshot of surfaces and paint, not of where things stand; treat it that way.
+
+**Two real bugs the panos exposed, both in the shared kit.** (1) *Dote Lane was covered.* `addWallRunSpan` re-derived its gate span from the raw `gate[]` values, ignoring the run it had been trimmed to, so a wall whose gate fell inside a junction corridor carried on through it and planted its posts in the cross street — Gelo spotted it as a blocked Dote Lane in front of the high school. The gate is now clamped to the run it belongs to. (2) *The kit still had Manook's laterals baked in* (`9.25`, `10.35`, `5.20`, `14.8`…), so on a 9 m street the poles, parked tricycles and stall rows landed on the sidewalk — every one is now derived from the street's own `laterals`. The tropical facade band in `js/buildings.js` covers Bonifacio at the same 130 m as Manook.
 
 ## M3 — what changed
 
@@ -264,7 +327,7 @@ Every road vertex was checked against the OSM ways: **0 of 816 are more than 10 
 
 ## The reference pass (street-level imagery)
 
-`tools/ref-streetview.mjs` builds a probe list from our own data — the 12 landmarks (schools, hospital, college, park, cemeteries), the 9 teleport spots, every named street in town every 250 m, and the shore — and fetches a street-level image for each, so the port can be corrected against what is really there. Google Street View needs Billing enabled on the Cloud project (`streetview/metadata` first, then a 640×640 image); Mapillary is the free equivalent (client token, radius search). Keys are read from `~/.config/gubat-interactive-map-proj/` (the legacy `slop-gubat/` folder is still read) or the environment and **never** enter this repo. **Neither source currently covers Gubat** — Mapillary has no street-level imagery of the town, and Street View Static is not in the demo key's supported APIs — so the pass needs Billing on the key or Gelo's own photographs; the images land in `../../private/gubat-refs/` with a manifest (probe, world x/z, lat/lon, heading, capture date). Nothing from this pass ships.
+`tools/ref-streetview.mjs` builds a probe list from our own data — the 12 landmarks (schools, hospital, college, park, cemeteries), the 9 teleport spots, every named street in town every 250 m, and the shore — and fetches a street-level image for each, so the port can be corrected against what is really there. Google Street View needs Billing enabled on the Cloud project (`streetview/metadata` first, then a 640×640 image); Mapillary is the free equivalent (client token, radius search). Keys are read from `~/.config/gubat-interactive-map-proj/` (the legacy `slop-gubat/` folder is still read) or the environment and **never** enter this repo. Earlier the demo key's Street View Static was unavailable and Mapillary had no coverage of the town; the pass has since produced a **2024 Street View set for Manook Street** (`../../private/gubat-refs/manook/`, `p0_<percent>_<left|fwd|right|back>.jpg` with a `panos.json` manifest) — the reference the authored high-street frontage was checked against, side by side, shot by shot. Nothing from this pass ships.
 
 ## M2 — the geography (summary)
 

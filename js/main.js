@@ -9,6 +9,8 @@ import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { getLocationLabel, isTypingInField, ROADS, NYC_LANDMARKS, TELEPORT_LOCATIONS } from './city-config.js';
 import { buildCityGrid } from './city-grid.js';
 import { buildGubatLandmarks } from './gubat-landmarks.js';
+import { buildManookStreet, paintManookMarkings } from './streets/manook.js';
+import { buildBonifacioStreet } from './streets/bonifacio.js';
 import { buildCityBlocks } from './buildings.js';
 import { buildStreetDetails } from './street-details.js';
 import { createTrafficSystem, createHighwayTraffic } from './traffic.js';
@@ -139,10 +141,21 @@ async function initApp() {
   await showLoadingStage('Building the schools and the town kit...', 'landmarks');
   const landmarks = buildGubatLandmarks(scene);
   markInit('landmarks');
+  await showLoadingStage('Laying out Manook Street...', 'manook');
+  // Manook frontage reserves its KIT_LOTS before the surveyed footprints are built, so its kit lots keep the strip
+  // while the town behind still comes from the generated buildings.
+  const manook = buildManookStreet(scene);
+  markInit('manook');
+  await showLoadingStage('Laying out Bonifacio Street...', 'bonifacio');
+  const bonifacio = buildBonifacioStreet(scene);
+  markInit('bonifacio');
   await showLoadingStage('Generating building footprints and facades...', 'blocks');
   const cityBlocks = buildCityBlocks(scene);
   markInit('blocks');
-  const allColliders = [...landmarks.colliders, ...cityBlocks.colliders, ...(cityGrid.colliders || [])];
+  const allColliders = [
+    ...landmarks.colliders, ...manook.colliders, ...bonifacio.colliders,
+    ...cityBlocks.colliders, ...(cityGrid.colliders || [])
+  ];
 
   await showLoadingStage('Placing trees, streetlights and street furniture...', 'streetDetails');
   const streetDetails = buildStreetDetails(scene, allColliders);
@@ -159,7 +172,7 @@ async function initApp() {
   markInit('traffic');
   const highwayTraffic = createHighwayTraffic(scene, cityGrid.highwayLanes);
   await showLoadingStage('Adding road markings...', 'roadPaint');
-  buildRoadPaint(scene, trafficSystem.network, cityGrid.roadPaint);
+  buildRoadPaint(scene, trafficSystem.network, cityGrid.roadPaint, paintManookMarkings);
   markInit('roadPaint');
 
   // 4. Initialize Third-Person Controllers (Person, Car, Cyclist, Helicopter) & Multi-Camera System
@@ -222,7 +235,7 @@ async function initApp() {
   // Island-wide static geometry: chunk & distance-cull the small props, shadow stand-ins for the big casters
   // (scene-culling.js)
   await showLoadingStage('Preparing scene visibility and shadows...', 'culling');
-  const cullingRoots = ['GubatCityGrid', 'GubatLandmarks', 'GubatCityBlocks', 'GubatStreetDetails', 'RoadMarkings']
+  const cullingRoots = ['GubatCityGrid', 'GubatLandmarks', 'ManookStreet', 'BonifacioStreet', 'GubatCityBlocks', 'GubatStreetDetails', 'RoadMarkings']
     .map((name) => scene.getObjectByName(name))
     .filter(Boolean);
   setupSceneCulling(scene, cullingRoots, lightingSystem.sunLight.shadow);

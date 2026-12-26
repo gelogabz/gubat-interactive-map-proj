@@ -7,7 +7,7 @@ import { createRoadPaintMaterial } from './tsl-materials.js';
 // lines, continental crosswalks across every intersection approach and green bike lanes along wide one-way avenues.
 
 const WHITE = new THREE.Color(0xe6e2d6);
-const YELLOW = new THREE.Color(0xe8ad22);
+const YELLOW = new THREE.Color(0xd79b36); // sun-faded road yellow, closer to Gubat's painted centre lines
 const GREEN = new THREE.Color(0x2a8a4e);
 const HEIGHT = 0.026; // above the asphalt
 const PAINT_CELL_SIZE = 1200;
@@ -106,7 +106,7 @@ function createRoadPaintChunkBuilder(name, { cellSize = PAINT_CELL_SIZE, cullDis
   return { strip3D, build };
 }
 
-function buildRoadPaint(scene, network, sharedBuilder = null) {
+function buildRoadPaint(scene, network, sharedBuilder = null, extraPaint = null) {
   const builder = sharedBuilder || createRoadPaintChunkBuilder('RoadMarkings');
   const lines = [];
   const bends = new Map();
@@ -162,6 +162,12 @@ function buildRoadPaint(scene, network, sharedBuilder = null) {
         along(e, mid - 0.12, 0.11, YELLOW);
         along(e, mid + 0.12, 0.11, YELLOW);
       }
+    }
+
+    // Gubat's two-lane town streets (Manook, Herrera, Calderon...): solid white edge lines inside both kerbs
+    if (lanes.length === 2 && e.half >= 4.8) {
+      along(e, -e.half + 0.58, 0.14, WHITE);
+      along(e, e.half - 0.58, 0.14, WHITE);
     }
 
     // Wide one-way avenues: edge line, then a buffer and a green bike lane along the curb on the side left free
@@ -261,6 +267,9 @@ function buildRoadPaint(scene, network, sharedBuilder = null) {
       strip(...line.ends[0], ...line.ends[1], line.w, line.col, line.period, line.duty, line.phase, line.flow);
     }
   }
+
+  // Project-specific markings (Gubat's Manook Street junction box, see js/streets/manook.js) join the same chunks
+  if (extraPaint) extraPaint(builder, HEIGHT);
 
   const group = builder.build();
   scene.add(group);

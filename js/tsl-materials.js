@@ -931,6 +931,141 @@ function createBuildingEntrance(facade, trim, local, modern = false) {
 }
 
 /**
+ * Gubat tropical painted-concrete building material: sun-bleached cement walls with damp plinths, rain streaks and
+ * patched paint, louvred sliding windows in pale concrete frames on every floor (ground-floor windows on walls without a
+ * shopfront split), and ribbed galvanised or rust-red corrugated-iron roofs. Uses the same footprint attributes as
+ * createPreWarBuildingMaterial (createBuildingFootprints supplies wall dimensions & shop split), so the facade picker
+ * in js/buildings.js swaps Manhattan masonry for town paintwork near Manook Street without touching geometry.
+ */
+function createTropicalBuildingMaterial(opts = {}) {
+  const {
+    wallColor = 0xd8d2bd,
+    trimColor = 0xf0ece0,
+    roofColor = 0x8a4a32,
+    windowColor = 0x182528,
+    floorHeight = 3.05,
+    windowWidth = 2.15,
+    seed = 4.2,
+    cornerPier = 0.65,
+    windowRatioX = 0.38,
+    windowRatioY = 0.48,
+    stain = 0.6
+  } = opts;
+
+  const cacheKey = `${wallColor}_${trimColor}_${roofColor}_${windowColor}_${floorHeight}_${windowWidth}_${seed}_${cornerPier}_${windowRatioX}_${windowRatioY}_${stain}`;
+  if (_preWarCache.has(cacheKey)) return _preWarCache.get(cacheKey);
+
+  const mat = new THREE.MeshStandardNodeMaterial({ metalness: 0.02, roughness: 0.88 });
+  const cWall = uniform(new THREE.Color(wallColor));
+  const cTrim = uniform(new THREE.Color(trimColor));
+  const cRoof = uniform(new THREE.Color(roofColor));
+  const cGlass = uniform(new THREE.Color(windowColor));
+  const cSoot = color(0x3e3a32);
+  const cDamp = color(0x4f5545);
+  const cRust = color(0x4c2a1c);
+  const cWarm = color(0xffd08c);
+  const uWindowWidth = uniform(windowWidth);
+  const uFloorHeight = uniform(floorHeight);
+  const uSeed = uniform(seed);
+  const uStain = uniform(stain);
+
+  const facade = facadeCell(uWindowWidth, uFloorHeight, true, cornerPier, true);
+  const { isRoof, uCoord, vCoord, gridV, cellId, cellUV, fw, isGroundFloor, kind, solid, tone } = facade;
+  const wall = float(1.0).sub(isRoof);
+  const open = float(1.0).sub(solid);
+  const effHalfX = float((1.0 - windowRatioX) * 0.5);
+  const effHalfY = float((1.0 - windowRatioY) * 0.5);
+  const innerHalfX = effHalfX.add(0.035);
+  const innerHalfY = effHalfY.add(0.035);
+  const winX = filteredPulse(cellUV.x, effHalfX, float(1.0).sub(effHalfX), fw.x);
+  const winY = filteredPulse(cellUV.y, effHalfY, float(1.0).sub(effHalfY), fw.y);
+  const opening = winX.mul(winY).mul(open).mul(wall);
+  const glassMask = filteredPulse(cellUV.x, innerHalfX, float(1.0).sub(innerHalfX), fw.x)
+    .mul(filteredPulse(cellUV.y, innerHalfY, float(1.0).sub(innerHalfY), fw.y)).mul(open).mul(wall);
+  const frameMask = max(opening.sub(glassMask), float(0.0));
+  const mullX = float(1.0).sub(smoothstep(0.018, 0.006, abs(cellUV.x.sub(0.5)))).mul(glassMask).mul(float(1.0).sub(isGroundFloor));
+  const mullY = float(1.0).sub(smoothstep(0.022, 0.006, abs(cellUV.y.sub(0.55)))).mul(glassMask).mul(float(1.0).sub(isGroundFloor));
+  const bars = max(mullX, mullY);
+  const glass = glassMask.sub(bars).clamp(0.0, 1.0);
+  // Ground-floor walls without a shopfront split are solid in facadeCell (Manhattan's masonry base): cut Gubat's own
+  // sliding windows into them so the painted houses read lived-in at street level.
+  const floorZero = step(0.0, gridV).mul(float(1.0).sub(step(1.0, gridV)));
+  const frontWallKind = float(1.0).sub(step(0.5, abs(kind.sub(1.0))));
+  const groundZone = floorZero.mul(frontWallKind).mul(wall);
+  const groundOpening = filteredPulse(cellUV.x, 0.34, 0.66, fw.x)
+    .mul(filteredPulse(cellUV.y, 0.30, 0.72, fw.y)).mul(groundZone);
+  const groundFrameMask = filteredPulse(cellUV.x, 0.31, 0.69, fw.x)
+    .mul(filteredPulse(cellUV.y, 0.27, 0.75, fw.y)).mul(groundZone).sub(groundOpening).max(0.0);
+  const groundBar = max(
+    float(1.0).sub(smoothstep(0.012, 0.022, abs(cellUV.x.sub(0.5)))),
+    float(1.0).sub(smoothstep(0.012, 0.022, abs(cellUV.y.sub(0.55)))).mul(0.8)
+  ).mul(groundOpening);
+  const groundGlass = groundOpening.sub(groundBar).clamp(0.0, 1.0);
+  const glassTotal = max(glass, groundGlass);
+  const frameTotal = max(max(frameMask, bars.mul(0.92)), max(groundFrameMask, groundBar));
+
+  mat.aoNode = canyonSkyAONode();
+
+  mat.colorNode = Fn(() => {
+    // Painted cement: macro blotches, vertical rain streaks under the sills and rising damp at the plinth
+    const macro = noise2D(vec2(uCoord.mul(0.14), vCoord.mul(0.09)).add(uSeed.mul(1.7)));
+    const streakNoise = noise2D(vec2(uCoord.mul(1.25), vCoord.mul(0.055)).add(vec2(uSeed.mul(3.1), 11.2)));
+    const fine = noise2D(vec2(uCoord.mul(2.8), vCoord.mul(2.8)).add(uSeed));
+    const paint = mix(cWall, cWall.mul(0.78), macro.mul(0.34).add(abs(tone.sub(0.5)).mul(0.35)));
+    const patch = smoothstep(0.62, 0.86, noise2D(vec2(uCoord.mul(0.33), vCoord.mul(0.27)).add(uSeed.mul(4.9))));
+    const patched = mix(paint, mix(paint, cTrim, 0.42), patch.mul(0.45));
+    const streak = smoothstep(0.48, 0.86, streakNoise).mul(0.30).mul(uStain).mul(float(1.0).sub(smoothstep(0.0, 6.5, vCoord)));
+    const grime = patched.mul(float(1.0).sub(streak)).add(cSoot.mul(streak)).mul(fine.mul(0.10).add(0.95));
+    const dampBand = float(1.0).sub(smoothstep(0.18, 1.05, vCoord));
+    const damped = mix(grime, cDamp, dampBand.mul(0.42));
+    // Concrete floor stringcourses, plinth and window surrounds
+    const belt = filteredPulse(fract(gridV), 0.925, 0.992, fw.y).mul(wall).mul(float(1.0).sub(isGroundFloor));
+    const plinth = float(1.0).sub(smoothstep(0.32, 0.62, vCoord)).mul(wall);
+    const wallColorOut = mix(damped, cTrim.mul(0.82), max(belt.mul(0.85), plinth.mul(0.55)));
+
+    // Corrugated iron roof (ribs along u); rust blooms and galvanised sheen vary per building tone
+    const rib = sin(uCoord.mul(26.0)).mul(0.5).add(0.5);
+    const roofNoise = noise2D(positionWorld.xz.mul(0.11).add(uSeed));
+    const roofBase = mix(cRoof, cRoof.mul(0.62), roofNoise.mul(0.5).add(tone.mul(0.22)));
+    const rustBloom = smoothstep(0.54, 0.88, noise2D(positionWorld.xz.mul(0.42).add(uSeed.mul(2.1))));
+    const roofRust = mix(roofBase, cRust, rustBloom.mul(0.46));
+    const roofCol = roofRust.mul(mix(0.84, 1.06, rib));
+
+    // Windows: dark louvred glass; ground-floor windows are a touch darker behind the street's grime
+    const viewDir = normalize(cameraPosition.sub(positionWorld));
+    const fres = pow(clamp(float(1.0).sub(abs(dot(viewDir, normalWorldGeometry))), 0.0, 1.0), 2.0);
+    const glassCol = mix(cGlass, cityUniforms.uSkyHorizonColor, fres.mul(0.42).add(0.08));
+    const glassOut = mix(glassCol.mul(0.92), glassCol.mul(0.74), groundZone);
+
+    const frameCol = mix(cTrim, cTrim.mul(0.76), fine.mul(0.35));
+    const withWall = mix(wallColorOut, roofCol, isRoof);
+    const withFrames = mix(withWall, frameCol, frameTotal);
+    return mix(withFrames, glassOut, glassTotal);
+  })();
+
+  mat.emissiveNode = Fn(() => {
+    const lit = step(mix(0.78, 0.52, float(1.0).sub(groundZone)), hash2D(cellId.add(vec2(uSeed.mul(1.9), 33.1))));
+    return cWarm.mul(glassTotal).mul(lit).mul(cityUniforms.uInteriorGlow).mul(0.42);
+  })();
+
+  const rib = sin(uCoord.mul(26.0)).mul(0.5).add(0.5);
+  mat.roughnessNode = Fn(() => {
+    const glassRough = mix(float(0.20), float(0.42), groundZone);
+    return mix(mix(mix(float(0.88), float(0.68), frameTotal), glassRough, glassTotal), mix(float(0.58), float(0.46), rib), isRoof);
+  })();
+
+  mat.normalNode = Fn(() => {
+    const detail = smoothstep(130.0, 14.0, length(positionWorld.sub(cameraPosition)));
+    const relief = frameTotal.mul(0.016).sub(glassTotal.mul(0.012))
+      .add(isRoof.mul(rib.sub(0.5)).mul(0.018));
+    return bumpNormal(relief.mul(detail));
+  })();
+
+  _preWarCache.set(cacheKey, mat);
+  return mat;
+}
+
+/**
  * Curtain-Wall Glass Skyscraper TSL Material
  * Features:
  * - Mikkelsen `bumpNormal` 3D Mullion Relief & Per-Pane Thermal Glass Warble
@@ -3271,6 +3406,7 @@ export {
   shopNightFactor,
   createCurtainWallMaterial,
   createPreWarBuildingMaterial,
+  createTropicalBuildingMaterial,
   createStorefrontMaterial,
   createCarPaintMaterial,
   createTreeMaterial,

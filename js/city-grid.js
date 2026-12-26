@@ -378,7 +378,8 @@ function buildCityGrid(scene) {
   group.add(createFlatPolygonMesh(MANHATTAN_COASTLINE, 0.0, groundMat, true));
 
   // 2a. ROADWAYS: every real road centreline (city-config.js ROADS) as an asphalt ribbon on the ground, so a street
-  //     reads as a street even where no block (sidewalk island) was kept beside it
+  //     reads as a street even where no block (sidewalk island) was kept beside it. All of Gubat's roads are asphalt
+  //     now, wide street or lane, so there is one surface for the lot.
   const ROAD_Y = 0.012;
   const ribbonGeos = [];
   for (const r of ROADS) {

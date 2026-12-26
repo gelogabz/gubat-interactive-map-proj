@@ -518,6 +518,8 @@ function buildGubatLandmarks(scene) {
     else if (a.kind === 'market') buildMarket(site);
     else if (a.kind === 'terminal') buildTerminal(site);
     else if (a.kind === 'barangay') buildBarangay(site);
+    // A district hospital is the same civic form as the hall — a two-storey block behind a colonnade and canopy
+    else if (a.kind === 'hospital') buildHall(site);
     else if (a.kind === 'school') school(a.name, site, { court: true });
     else if (a.kind === 'court') coveredCourt(site.x, site.z, Math.min(30, site.w - 6), Math.min(18, site.d - 6));
   }
